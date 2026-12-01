@@ -131,10 +131,33 @@ def test_failed_fast_trigger_clears_triggers(browser):
     assert np.all(ft.energy_values == 0)
 
 
-def test_traces_with_different_lengths(browser):
-    """pixie16-data-01.bin has traces of 10816 and 10560 samples."""
-    browser.open_file(FILES / "pixie16-data-01.bin")
+def _load_make_event_words():
+    """Load the synthetic event encoder from the read tests' conftest."""
+    import importlib.util
+
+    path = Path(__file__).parent / "test_read" / "conftest.py"
+    spec = importlib.util.spec_from_file_location("_read_conftest", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.make_event_words
+
+
+def test_traces_with_different_lengths(browser, tmp_path):
+    """Traces of one channel can differ in length (e.g. after a settings
+    change); the Fast Trigger tab crops them to the shortest one."""
+    make_event_words = _load_make_event_words()
+    t = np.arange(200)
+    events = []
+    for i in range(4):
+        amplitude = 1000 + 500 * i
+        pulse = 1000 + amplitude * np.exp(-(t - 100) / 50.0) * (t >= 100)
+        trace = pulse.astype(np.uint16)[: 200 - 20 * (i % 2)]
+        events.append(make_event_words(0, 2, 0, amplitude, 10 * (i + 1), trace=trace))
+    datafile = tmp_path / "mixed-trace-lengths.bin"
+    np.concatenate(events).astype("<u4").tofile(datafile)
+
+    browser.open_file(datafile)
     assert browser.channels == [0]
     raw = browser.fasttrigger.raw_data
     assert raw.ndim == 2
-    assert raw.shape[1] == 10560
+    assert raw.shape == (4, 180)
