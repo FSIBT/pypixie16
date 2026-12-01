@@ -618,6 +618,12 @@ def to_tuple(obj):
     return obj
 
 
+_OUT_OF_ORDER_HINT = (
+    "A possible reason for this error is that the files are not in the same "
+    "order as received from the pixie."
+)
+
+
 def read_list_mode_data(files, buffer_size=int(1e9)):
     """Loads a list of binary files into a pandas DataFrame.
 
@@ -627,14 +633,13 @@ def read_list_mode_data(files, buffer_size=int(1e9)):
     """
     files = to_tuple(files)
     try:
+        # the generator is lazy, so errors only happen while the
+        # DataFrame is being built
         events = (e.to_list() for e in events_from_files_generator(files))
+        return pd.DataFrame.from_records(events, columns=Event.__struct_fields__)
     except KeyError:
-        print(
-            "A possible reason for this error is that the files are not in the same"
-            "order as received from the pixie."
-        )
+        print(_OUT_OF_ORDER_HINT)
         raise
-    return pd.DataFrame.from_records(events, columns=Event.__struct_fields__)
 
 
 def read_list_mode_data_as_events(files, buffer_size=int(1e9), max_size=None):
@@ -649,10 +654,7 @@ def read_list_mode_data_as_events(files, buffer_size=int(1e9), max_size=None):
         gen = events_from_files_generator(files)
         out = list(islice(gen, max_size))
     except KeyError:
-        print(
-            "A possible reason for this error is that the files are not in the same"
-            "order as received from the pixie."
-        )
+        print(_OUT_OF_ORDER_HINT)
         raise
     return out
 

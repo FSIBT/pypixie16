@@ -102,6 +102,20 @@ class TestReadListModeData:
                 split_list_mode_binary_files_out_of_order
             )
 
+    @pytest.mark.parametrize(
+        "func",
+        [
+            pixie16.read.read_list_mode_data,
+            pixie16.read.read_list_mode_data_as_events,
+        ],
+    )
+    def test_out_of_order_prints_hint(
+        self, func, split_list_mode_binary_files_out_of_order, capsys
+    ):
+        with pytest.raises(KeyError):
+            func(split_list_mode_binary_files_out_of_order)
+        assert "not in the same order" in capsys.readouterr().out
+
     def test_read_split_with_energy_sums_and_traces(
         self,
         split_binary_files_with_energy_sums_and_traces,
