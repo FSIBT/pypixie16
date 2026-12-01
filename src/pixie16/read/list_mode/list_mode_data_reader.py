@@ -510,33 +510,6 @@ def events_from_files_generator(files):
         return
 
 
-def timestamps_and_sizes_from_files_generator(files):
-    """Yields (timestamp, event_length_words) for each event in binary files."""
-    try:
-        with FileReader(files) as r:
-            while not r.done:
-                header_data = r.read(4)
-                event_header = unpack_header(header_data)
-
-                header_length = event_header["Header Length"]
-                extra_header_length = header_length - 4
-                event_length = event_header["Event Length"]
-
-                if extra_header_length > 0:
-                    r.read(extra_header_length, 4)
-
-                trace_length = event_length - header_length
-                if trace_length:
-                    r.read(trace_length, header_length)
-
-                timestamp = (
-                    event_header["EVTTIME_LO"] + event_header["EVTTIME_HI"] * 2**32
-                ) * 10
-                yield timestamp, event_length
-    except (EmptyError, LeftoverBytesError):
-        return
-
-
 def timestamps_sizes_and_channel_from_files_generator(files):
     """Yields (channel, timestamp, event_length_words) for each event in binary files."""
     try:
@@ -563,6 +536,16 @@ def timestamps_sizes_and_channel_from_files_generator(files):
                 yield channel, timestamp, event_length
     except (EmptyError, LeftoverBytesError):
         return
+
+
+def timestamps_and_sizes_from_files_generator(files):
+    """Yields (timestamp, event_length_words) for each event in binary files."""
+    for (
+        _channel,
+        timestamp,
+        event_length,
+    ) in timestamps_sizes_and_channel_from_files_generator(files):
+        yield timestamp, event_length
 
 
 def data_rate_from_file(files):
