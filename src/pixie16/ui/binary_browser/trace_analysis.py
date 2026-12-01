@@ -433,7 +433,8 @@ class FastTrigger(QWidget):
         F = linearity_result["F"]
         r2 = linearity_result["r2"]
         mask = linearity_result["mask"]
-        C = np.array(self.colors)[mask]
+        # there can be fewer than self.N traces
+        C = np.array(self.colors)[: len(mask)][mask]
 
         if r2 < 0.96:
             self.energy_linearity_plot.axes.plot(X, F, color="black")
