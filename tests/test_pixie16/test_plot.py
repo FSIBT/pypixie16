@@ -39,3 +39,46 @@ class TestMCA:
         with PdfPages(tmp_path / "mca.pdf") as pdf:
             pixie16.plot.MCA(np.arange(64), pdf=pdf)
             assert pdf.get_pagecount() == 1
+
+
+class FakeSettings:
+    """Minimal stand-in for read.Settings (only get_by_name)."""
+
+    def __init__(self, **values):
+        self.values = values
+
+    def get_by_name(self, name):
+        return self.values[name]
+
+
+def make_cfd_events(heights, M=500, start=200):
+    events = []
+    for h in heights:
+        trace = np.full(M, 100, dtype=np.int64)
+        trace[start:] += h
+        events.append(pixie16.read.Event(channel=0, trace=trace))
+    return events
+
+
+def make_cfd_settings(fast_length=10, fast_gap=10):
+    """Fast filter lengths are given in FPGA cycles, as in a settings file."""
+    return FakeSettings(
+        CFDThresh=[10],
+        FastLength=[fast_length],
+        FastGap=[fast_gap],
+        FastThresh=[100],
+    )
+
+
+class TestCFD:
+    def test_fast_filter_lengths_in_fpga_cycles(self):
+        """FastLength/FastGap (FPGA cycles) must not be interpreted as us."""
+        fig, ax = plt.subplots()
+        pixie16.plot.CFD(
+            make_cfd_events([1000]), make_cfd_settings(10, 10), ax=ax, plot_options="FF"
+        )
+        ff = [line for line in ax.lines if line.get_label() == "Fast Filter"]
+        assert len(ff) == 1
+        # filter output is shorter by (2L+G-1) FPGA cycles = 145 samples
+        assert len(ff[0].get_ydata()) == 500 - (2 * 10 + 10 - 1) * 5
+        plt.close(fig)

@@ -363,8 +363,10 @@ def CFD(
     channel = list(channels)[0]
 
     CFDth = setting.get_by_name("CFDThresh")[channel]
-    Lf = int(setting.get_by_name("FastLength")[channel])
-    Gf = int(setting.get_by_name("FastGap")[channel])
+    # FastLength and FastGap are in FPGA cycles (10 ns), calculate_CFD
+    # expects microseconds
+    Lf = int(setting.get_by_name("FastLength")[channel]) * 0.01
+    Gf = int(setting.get_by_name("FastGap")[channel]) * 0.01
     FFth = setting.get_by_name("FastThresh")[
         channel
     ]  # TODO: check scaling, perhaps x/L*5
