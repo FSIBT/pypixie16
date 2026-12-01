@@ -1121,9 +1121,11 @@ class PixieScopeApp(QMainWindow):
             f"Applied {success_count}/{len(params)} parameters to M{module}:Ch{channel}"
         )
 
-        # Always restart
-        print("APPLY DONE: restarting acquisition...")
-        self.start_acquisition()
+        # Only resume a run that was going before; Apply while stopped must
+        # not start the hardware.
+        if was_acquiring:
+            print("APPLY DONE: restarting acquisition...")
+            self.start_acquisition()
 
     def _sync_parameter_to_plotter(self, param_name, value, channel):
         """Push a parameter change into the traces plotter's internal state."""

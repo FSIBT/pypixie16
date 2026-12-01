@@ -123,3 +123,35 @@ def test_channel_list_unchanged_at_startup_and_mode_switch(make_scope, channels)
 
     assert scope.channel_numbers == list(channels)
     assert scope.spectrum_tab.channels == list(channels)
+
+
+# --------------------------------------------------------------------------
+# Apply batch
+# --------------------------------------------------------------------------
+
+
+def test_apply_while_stopped_does_not_start_acquisition(scope, qapp):
+    started = []
+    scope.pixie_hw.hw_manager.start_mode = lambda mode: started.append(mode) or True
+
+    scope.apply_all_parameters("TRIGGER_THRESHOLD", 500, 0, 1)
+    scope._apply_timer.stop()
+    scope._execute_apply_batch()
+
+    assert scope.is_acquiring is False
+    assert started == []
+    assert scope.start_btn.isEnabled()
+
+
+def test_apply_while_running_restarts_acquisition(scope, qapp):
+    scope.start_acquisition()
+    assert scope.is_acquiring is True
+
+    scope.apply_all_parameters("TRIGGER_THRESHOLD", 500, 0, 1)
+    scope._apply_timer.stop()
+    scope._execute_apply_batch()
+
+    assert scope.is_acquiring is True
+    assert scope.stop_btn.isEnabled()
+    scope.stop_acquisition()
+    assert scope.is_acquiring is False
