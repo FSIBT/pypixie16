@@ -47,7 +47,7 @@ pypixie16/
 ## Development Setup
 
 ### Prerequisites
-- Python 3.10+ (supports 3.10, 3.11, 3.12, 3.13, 3.14)
+- Python 3.11+ (supports 3.11, 3.12, 3.13, 3.14, 3.15)
 - Scientific stack: NumPy, Pandas, Matplotlib
 - PyQt6 for GUI applications
 - XIA Pixie-16 SDK (optional, mocked if unavailable)
@@ -317,11 +317,18 @@ Uses `config.ini` in platform-specific directories (via `platformdirs`):
 
 **Typical config.ini:**
 ```ini
-[SDK]
-library_path = /path/to/xia/sdk/lib
+[Libraries]
+sdk = /path/to/xia/sdk/lib/libPixie16Api.so
 
-[Output]
-data_dir = /path/to/data/output
+[Data]
+datadir = /path/to/data/output
+
+[Firmware.default]
+ComFPGAConfigFile = /path/to/firmware/syspixie16
+SPFPGAConfigFile = /path/to/firmware/fippixie16
+DSPCodeFile = /path/to/firmware/Pixie16DSP.ldr
+DSPVarFile = /path/to/firmware/Pixie16DSP.var
+SettingFile = /path/to/default-settings.json
 
 [Logging]
 logdir = /path/to/logs

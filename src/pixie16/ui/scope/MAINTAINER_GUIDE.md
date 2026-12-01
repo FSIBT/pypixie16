@@ -41,7 +41,7 @@ The window is split with a QSplitter:
 
 ### Software Prerequisites
 - Linux (tested on Fedora, Debian)
-- Python 3.10+
+- Python 3.11+
 - PyQt6 + system Qt6 libraries
 - XIA Pixie-16 SDK installed (provides `libPixie16Api.so`)
 - The SDK needs firmware files (DSP, FPGA, communication FPGA) — these come from XIA
@@ -50,11 +50,18 @@ The window is split with a QSplitter:
 The SDK needs to know where firmware files and settings are. This is configured in `config.ini` (located in platform-specific dirs via `platformdirs`):
 
 ```ini
-[SDK]
-library_path = /path/to/xia/sdk/lib
+[Libraries]
+sdk = /path/to/xia/sdk/lib/libPixie16Api.so
 
-[Output]
-data_dir = /path/to/data/output
+[Data]
+datadir = /path/to/data/output
+
+[Firmware.default]
+ComFPGAConfigFile = /path/to/firmware/syspixie16
+SPFPGAConfigFile = /path/to/firmware/fippixie16
+DSPCodeFile = /path/to/firmware/Pixie16DSP.ldr
+DSPVarFile = /path/to/firmware/Pixie16DSP.var
+SettingFile = /path/to/default-settings.json
 
 [Logging]
 logdir = /path/to/logs
