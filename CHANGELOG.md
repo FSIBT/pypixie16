@@ -24,6 +24,8 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
   in us instead of raw FPGA values
 
 ### Added
+- pixie16-scope: headless tests; hardware integration tests rewritten
+  against the real API (`pytest --hardware`, slot from `PIXIE16_TEST_SLOT`)
 - SDK errors print in red to stderr; `C_library_sdk.add_error_handler`
   and `remove_error_handler` let applications show them (pixie16-scope
   shows them in the status bar)
@@ -81,6 +83,21 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 - Tasks: improved queue management and status reporting frequency
 
 ### Fixed
+- pixie16-scope: Start overwrote every channel with channel 0's
+  trigger, energy and trace settings; Apply while stopped started a
+  hardware run; polarity was read from the wrong ChanCSRa bit when
+  loading settings; channel 6 was always added to the channel list
+- pixie16-scope: live List Mode events updated widgets from the reader
+  thread, and replay flooded the Qt event queue
+- pixie16-scope: closing the window or Ctrl+C left timers, threads and
+  the hardware run active; plot timers ran while idle
+- pixie16-scope: Load Preset always failed, and loading settings from a
+  file or defaults claimed to apply values that were not written
+- pixie16-scope: auto-save kept saving the old plotter after a mode
+  switch and never saved MCA data; high memory use silently wiped data
+  every second; the persistence histogram smeared counts when its range
+  grew and clipped negative traces; unknown modes changed hardware
+  settings before being rejected; `update_parameter` did not validate
 - `change_setting_from_dict` wrote module 0's values to the second and
   later modules for module bit parameters
 - `take_MCA_spectra` polled list positions instead of module numbers;
