@@ -85,3 +85,21 @@ def test_large_trigger_values(coincidence):
 def key_event(plot, i, key):
     down, up = plot.plot_area.FT_yrange[i]
     return SimpleNamespace(key=key, xdata=10.0, ydata=(down + up) / 2)
+
+
+def test_onkey_clamps_position(coincidence):
+    plot = coincidence.data
+    plot.position[0] = plot.maximum - 1
+    plot.onkey(key_event(plot, 0, "right"))
+    assert plot.position[0] == plot.maximum - 1
+    plot.position[0] = 0
+    plot.onkey(key_event(plot, 0, "left"))
+    assert plot.position[0] == 0
+
+
+def test_onclick_clamps_position(coincidence):
+    plot = coincidence.data
+    event = key_event(plot, 0, None)
+    event.xdata = plot.maximum + 0.5
+    plot.onclick(event)
+    assert plot.position[0] == plot.maximum - 1

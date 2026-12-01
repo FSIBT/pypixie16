@@ -111,7 +111,7 @@ class CoincidencePlot(QHBoxLayout):
 
         i = self.plot_area.get_y_range(y)
         if i is not None:
-            self.position[i] = x
+            self.position[i] = min(max(x, 0), self.maximum - 1)
 
         self.draw()
 
@@ -128,7 +128,8 @@ class CoincidencePlot(QHBoxLayout):
                 self.position[i] -= 1
             if event.key == "right":
                 self.position[i] += 1
-            self.position[i] = min(max(self.position[i], 0), self.maximum)
+            # valid indices are 0..maximum-1
+            self.position[i] = min(max(self.position[i], 0), self.maximum - 1)
 
         self.draw()
 
