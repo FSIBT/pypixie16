@@ -122,7 +122,9 @@ def test_entry_point_help(name):
     assert name in result.stdout
 
 
-@pytest.mark.parametrize("module", ["change_setting", "live_coincidence"])
+@pytest.mark.parametrize(
+    "module", ["change_setting", "live_coincidence", "convert_settings"]
+)
 def test_new_cli_help(module, capsys):
     import importlib
 
@@ -131,3 +133,71 @@ def test_new_cli_help(module, capsys):
         main(["--help"])
     assert e.value.code in (None, 0)
     assert "Usage:" in capsys.readouterr().out
+
+
+def test_convert_settings(tmp_path, capsys):
+    import json
+    import shutil
+    from pathlib import Path
+
+    from pixie16.cli import convert_settings
+
+    source = (
+        Path(__file__).parent.parent / "files" / "set" / "pixie16-settings-binary.set"
+    )
+    setfile = tmp_path / "old.set"
+    shutil.copy(source, setfile)
+
+    convert_settings.main([str(setfile), "0", "1"])
+
+    assert "Wrote" in capsys.readouterr().out
+    settings = json.loads((tmp_path / "old.json").read_text())
+    assert len(settings) == 2
+    stats_files = [f for f in tmp_path.glob("*.json") if f.name != "old.json"]
+    assert len(stats_files) == 1
+
+
+@pytest.mark.parametrize(
+    "args", [["missing.set"], ["settings.json"], ["missing.set", "x"]]
+)
+def test_convert_settings_bad_input(args, tmp_path, monkeypatch, capsys):
+    from pixie16.cli import convert_settings
+
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as e:
+        convert_settings.main(args)
+    assert e.value.code == 1
+    assert "Error" in capsys.readouterr().err
+
+
+CLI_MODULES = [
+    "binary_browser",
+    "change_setting",
+    "coincidence",
+    "convert_settings",
+    "live_coincidence",
+    "parameter_scan",
+    "pixie_daq",
+    "scope",
+]
+
+
+@pytest.mark.parametrize("module", CLI_MODULES)
+def test_cli_help_is_ascii(module):
+    """Help text must print on any console encoding.
+
+    On Windows with Python < 3.15, output to a pipe uses the ANSI code
+    page (e.g. cp1252), so characters like "μ" crash --help.
+    """
+    import importlib
+
+    doc = importlib.import_module(f"pixie16.cli.{module}").__doc__
+    assert doc is not None
+    assert doc.isascii(), [c for c in doc if not c.isascii()]
+
+
+def test_scan_units_are_ascii():
+    from pixie16 import scan
+
+    units = {unit for _, unit, _ in scan.PARAMETERS}
+    assert all(unit.isascii() for unit in units), units
