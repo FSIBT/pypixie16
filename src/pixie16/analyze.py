@@ -482,18 +482,21 @@ def compute_fast_trigger_validation(
     Returns
     -------
     dict
-        fast_triggers : np.ndarray — filter output at 2 ns rate (repeat-expanded)
-        trigger_indices : list[np.ndarray] — threshold-crossing indices in
-            the 2 ns filter output (shorter than input by (2L+G-1)*5 samples)
-        trigger_indices_fpga : list[np.ndarray] — the same triggers as
-            FPGA cycles (10 ns) of the input trace, i.e. indices into
-            ``convert_trace_to_FPGA(traces)``
-        baseline_stats : dict — noise estimates. ``baseline_index`` is in
-            FPGA cycles of the input trace (to be used with FPGA traces,
-            e.g. in compute_energy_filter), while ``first_trigger_offset``
-            (the range used for the noise estimate) is in 2 ns samples of
-            the filter output.
-        validation_passed : bool
+        Dictionary with the following keys:
+
+        - ``fast_triggers`` (np.ndarray): filter output at 2 ns rate
+          (repeat-expanded)
+        - ``trigger_indices`` (list[np.ndarray]): threshold-crossing indices
+          in the 2 ns filter output (shorter than input by (2L+G-1)*5 samples)
+        - ``trigger_indices_fpga`` (list[np.ndarray]): the same triggers as
+          FPGA cycles (10 ns) of the input trace, i.e. indices into
+          ``convert_trace_to_FPGA(traces)``
+        - ``baseline_stats`` (dict): noise estimates. ``baseline_index`` is in
+          FPGA cycles of the input trace (to be used with FPGA traces, e.g.
+          in compute_energy_filter), while ``first_trigger_offset`` (the
+          range used for the noise estimate) is in 2 ns samples of the
+          filter output.
+        - ``validation_passed`` (bool)
     """
 
     # Convert L, G from FPGA units to microseconds for calculate_filter
