@@ -114,3 +114,8 @@ def test_load_settings(coincidence):
     widget_values = [box.vstack.value for box in plot.channel_widgets]
     assert [v["Trigger Delay"] for v in widget_values] == [1, 2, 6]
     assert [v["Validation Stretch"] for v in widget_values] == [9, 9, 16]
+    # the loaded values are used for the plot, not only shown in the widgets
+    assert plot.trigger_delay == [1, 2, 6]
+    assert plot.trigger_stretch == [1, 1, 6]
+    assert plot.validation_delay == [14, 15, 23]
+    assert plot.validation_stretch == [9, 9, 16]

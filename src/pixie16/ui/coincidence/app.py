@@ -102,3 +102,6 @@ class CoincidenceApp(BaseApp):
                 "Validation Stretch": validation_stretch[c],
             }
             self.data.channel_widgets[i].vstack.value = values
+
+        # use the loaded values for the plot
+        self.data.update()
