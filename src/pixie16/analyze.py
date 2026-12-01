@@ -17,7 +17,9 @@ Typical Usage
 -------------
 >>> import pixie16.analyze as analyze
 >>> filtered_traces = analyze.calculate_filter(raw_traces, L=0.5, G=0.1)
->>> cfd_data, timing = analyze.calculate_CFD(traces, Lf=0.02, Gf=0.02)
+>>> CFD, cfdtime, fast_filter, IDXerr = analyze.calculate_CFD(
+...     traces, Lf=0.02, Gf=0.02
+... )
 """
 
 from functools import wraps
@@ -25,17 +27,26 @@ from functools import wraps
 import numpy as np
 
 
-def ensure_2d_array(f):
+def ensure_2d_array(f=None, *, keep=()):
     """Decorator to handle 1D/2D array conversions for analysis functions.
 
     This decorator ensures that the first argument is always a 2D array for processing,
     then converts back to 1D if the input was originally 1D. This allows analysis
     functions to work consistently with both single traces and multiple traces.
 
+    For 1D input, a returned numpy array or list (one entry per trace)
+    is reduced to its first entry. A returned tuple is treated as
+    several return values: each of them is reduced to its first entry,
+    except for the ones whose position is listed in `keep`. Those are
+    not per-trace values and are returned unchanged.
+
     Parameters
     ----------
     f : callable
         Function to wrap that expects 2D numpy arrays as first argument.
+    keep : tuple[int], optional
+        Positions in a returned tuple that should not be reduced to the
+        first trace for 1D input.
 
     Returns
     -------
@@ -53,6 +64,8 @@ def ensure_2d_array(f):
     ... def process_traces(traces):
     ...     return traces.mean(axis=1)
     """
+    if f is None:
+        return lambda func: ensure_2d_array(func, keep=keep)
 
     @wraps(f)
     def wrap(*args, **kwargs):
@@ -84,8 +97,12 @@ def ensure_2d_array(f):
         if one_dim:
             if isinstance(out, np.ndarray):
                 out = out[0]
-            elif isinstance(out, list | tuple):
-                out = (o[0] for o in out)
+            elif isinstance(out, list):
+                # one entry per trace
+                out = out[0]
+            elif isinstance(out, tuple):
+                # several return values, each one with one entry per trace
+                out = tuple(o if i in keep else o[0] for i, o in enumerate(out))
         return out
 
     return wrap
@@ -143,7 +160,7 @@ def convert_trace_to_FPGA(traces: np.ndarray, filter_range: int = 0):
     return traces.reshape(N, M // group, group).sum(axis=2)
 
 
-@ensure_2d_array
+@ensure_2d_array(keep=(3,))
 def calculate_CFD(
     traces,
     t=None,
@@ -196,11 +213,14 @@ def calculate_CFD(
 
     Returns
     -------
-    tuple[np.ndarray, list, np.ndarray, list]
+    tuple[np.ndarray, np.ndarray, np.ndarray, list]
         CFD : CFD trace data, shape (N, M-B-D-L+1)
-        cfdtime : List of zero-crossing times for each trace
+        cfdtime : zero-crossing time for each trace (None if not found)
         FF : Fast filter output used in calculation
-        IDXerr : List of indices with CFD errors
+        IDXerr : List of trace indices with CFD errors
+
+        For 1D input, CFD and FF are 1D, cfdtime is a single value and
+        IDXerr is still a list (empty or ``[0]``).
 
     Notes
     -----

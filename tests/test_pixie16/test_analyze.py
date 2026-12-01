@@ -19,36 +19,94 @@ def calculate_groups(N, groupsize):
     return np.array(result)
 
 
-class Ensure2DArray:
-    def no_arg(self):
-        @pixie16.analyze.ensures_2d_array
+class TestEnsure2DArray:
+    def test_no_arg(self):
+        @pixie16.analyze.ensure_2d_array
         def f():
             return True
 
-        with pytest.raises(TypeError) as execinfo:
+        with pytest.raises(TypeError):
             f()
 
-    def wrong_arg(self):
-        @pixie16.analyze.ensures_2d_array
+    def test_wrong_arg(self):
+        @pixie16.analyze.ensure_2d_array
         def f(x):
             return True
 
-        with pytest.raises(TypeError) as execinfo:
+        with pytest.raises(TypeError):
             f(0)
 
-    def convert(self):
-        @pixie16.analyze.ensures_2d_array
+    def test_convert(self):
+        @pixie16.analyze.ensure_2d_array
         def f(x):
             return len(x.shape) == 2
 
         assert f(np.arange(4))
 
-    def no_convert(self):
-        @pixie16.analyze.ensures_2d_array
+    def test_no_convert(self):
+        @pixie16.analyze.ensure_2d_array
         def f(x):
             return len(x.shape) == 2
 
         assert f(np.arange(10).reshape(5, 2))
+
+    def test_list_output_1D(self):
+        """A list with one entry per trace is reduced to the first entry."""
+
+        @pixie16.analyze.ensure_2d_array
+        def f(x):
+            return [np.array([1, 2, 3]) for _ in x]
+
+        assert np.array_equal(f(np.arange(4)), [1, 2, 3])
+
+    def test_tuple_output_1D(self):
+        """A tuple of return values is returned as a tuple, not a generator."""
+
+        @pixie16.analyze.ensure_2d_array(keep=(1,))
+        def f(x):
+            return x * 2, [0]
+
+        out = f(np.arange(4))
+        assert isinstance(out, tuple)
+        a, b = out
+        assert np.array_equal(a, np.arange(4) * 2)
+        assert b == [0]
+
+
+def make_step_traces(N=2, M=500, start=200, baseline=100, height=1000):
+    """Synthetic traces (2 ns samples) with a step at sample `start`."""
+    traces = np.full((N, M), baseline, dtype=np.int64)
+    traces[:, start:] += height
+    return traces
+
+
+class TestGetFastTriggerIndex:
+    def test_1D(self):
+        trace = np.array([0, 0, 5, 5, 0, 0, 5, 5])
+        out = pixie16.analyze.get_fast_trigger_index(trace, threshold=3)
+        assert np.array_equal(out, [2, 6])
+
+    def test_2D(self):
+        traces = np.array([[0, 0, 5, 5, 0, 0, 5, 5], [0, 5, 5, 5, 5, 5, 5, 5]])
+        out = pixie16.analyze.get_fast_trigger_index(traces, threshold=3)
+        assert len(out) == 2
+        assert np.array_equal(out[0], [2, 6])
+        assert np.array_equal(out[1], [1])
+
+
+class TestCalculateCFD:
+    def test_1D_matches_2D(self):
+        traces = make_step_traces(N=1)
+        kwargs = dict(CFD_threshold=10, FF_threshold=10, Lf=0.1, Gf=0.1)
+        CFD2, cfdtime2, FF2, IDXerr2 = pixie16.analyze.calculate_CFD(traces, **kwargs)
+        CFD1, cfdtime1, FF1, IDXerr1 = pixie16.analyze.calculate_CFD(
+            traces[0], **kwargs
+        )
+        assert np.array_equal(CFD1, CFD2[0])
+        assert np.array_equal(FF1, FF2[0])
+        assert cfdtime1 == cfdtime2[0]
+        assert cfdtime1 is not None
+        assert IDXerr1 == IDXerr2 == []
 
 
 class TestConvertTraceToFPGA:
