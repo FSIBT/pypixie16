@@ -103,3 +103,14 @@ def test_onclick_clamps_position(coincidence):
     event.xdata = plot.maximum + 0.5
     plot.onclick(event)
     assert plot.position[0] == plot.maximum - 1
+
+
+def test_load_settings(coincidence):
+    coincidence.open_file(SETTINGS)
+    plot = coincidence.data
+    # MultiplicityMaskL is set for channels 4, 5 and 9 and involves those
+    assert plot.channels == [4, 5, 9]
+    assert plot.multiplicity == [528, 544, 560]
+    widget_values = [box.vstack.value for box in plot.channel_widgets]
+    assert [v["Trigger Delay"] for v in widget_values] == [1, 2, 6]
+    assert [v["Validation Stretch"] for v in widget_values] == [9, 9, 16]

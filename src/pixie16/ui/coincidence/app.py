@@ -50,7 +50,10 @@ class CoincidenceApp(BaseApp):
     def open_file(self, filename=None) -> None:
         if filename is None or not isinstance(filename, str | Path):
             self.settings_filename, _ = QFileDialog.getOpenFileName(
-                self, "Open file", str(self.data_path), "Settings files (*.set)"
+                self,
+                "Open file",
+                str(self.data_path),
+                "Settings files (*.json *.set)",
             )
         else:
             self.settings_filename = filename
@@ -62,8 +65,12 @@ class CoincidenceApp(BaseApp):
 
         self.settings_filename = Path(self.settings_filename)
         self.settings = pixie16.read.load_settings(self.settings_filename, 0)
+        if self.settings is None:
+            print(f"[Error] could not load settings from {self.settings_filename}")
+            return
 
-        channels = [i for i, x in enumerate(self.settings.MultiplicityMaskL) if x != 0]
+        multiplicity_mask = self.settings.get_by_name("MultiplicityMaskL")
+        channels = [i for i, x in enumerate(multiplicity_mask) if x != 0]
         if len(channels) < 1:
             print("[Warning] no coincidence setup detected, not loading settings")
             return
@@ -71,25 +78,27 @@ class CoincidenceApp(BaseApp):
         # get all channels that are involved
         all_channels = []
         for c in channels:
-            tmp = self.settings.MultiplicityMaskL[c]
+            tmp = multiplicity_mask[c]
             tmp = f"{tmp:016b}"
             for i, n in enumerate(reversed(tmp)):
                 if int(n):
                     all_channels.append(i)
-        self.channels = list(set(all_channels))
-        self.data.multiplicity = [
-            self.settings.MultiplicityMaskL[c] for c in self.channels
-        ]
+        self.channels = sorted(set(all_channels))
+        self.data.multiplicity = [multiplicity_mask[c] for c in self.channels]
 
         self.data.channels = self.channels
 
         self.data.update_channels()
 
+        trigger_delay = self.settings.get_by_name("FtrigoutDelay")
+        trigger_stretch = self.settings.get_by_name("FastTrigBackLen")
+        validation_delay = self.settings.get_by_name("ExternDelayLen")
+        validation_stretch = self.settings.get_by_name("ChanTrigStretch")
         for i, c in enumerate(self.channels):
             values = {
-                "Trigger Delay": self.settings.FtrigoutDelay[c],
-                "Trigger Stretch": self.settings.FastTrigBackLen[c],
-                "Validation Delay": self.settings.ExternDelayLen[c],
-                "Validation Stretch": self.settings.ChanTrigStretch[c],
+                "Trigger Delay": trigger_delay[c],
+                "Trigger Stretch": trigger_stretch[c],
+                "Validation Delay": validation_delay[c],
+                "Validation Stretch": validation_stretch[c],
             }
             self.data.channel_widgets[i].vstack.value = values
