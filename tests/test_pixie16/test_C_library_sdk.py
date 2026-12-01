@@ -178,3 +178,71 @@ def test_add_and_remove_error_handler(failing_sdk, handler_list):
     SDK.remove_error_handler(handler)  # removing twice is fine
     SDK.check_return_code(-3, "f")
     assert handler.call_count == 1
+
+
+@pytest.fixture
+def ok_sdk(monkeypatch):
+    fake = mock.MagicMock()
+    for name in [
+        "Pixie16BootModule",
+        "Pixie16LoadDSPParametersFromFile",
+        "Pixie16SaveDSPParametersToFile",
+        "Pixie16InitSystem",
+    ]:
+        getattr(fake, name).return_value = 0
+    monkeypatch.setattr(SDK, "SDK", fake)
+    return fake
+
+
+def test_boot_module_returns_bool(ok_sdk, handler_list, tmp_path):
+    files = []
+    for name in ["com", "sp", "code", "var", "set.json"]:
+        (tmp_path / name).write_text("")
+        files.append(tmp_path / name)
+    setting, com, sp, code, var = files[4], *files[:4]
+
+    assert SDK.boot_module(setting, com, sp, code, var, 0) is True
+
+    ok_sdk.Pixie16BootModule.return_value = -1
+    assert SDK.boot_module(setting, com, sp, code, var, 0) is False
+
+
+def test_boot_module_missing_firmware_does_not_exit(ok_sdk, handler_list, tmp_path):
+    messages = []
+    SDK.add_error_handler(messages.append)
+    missing = tmp_path / "missing"
+
+    assert SDK.boot_module(missing, missing, missing, missing, missing, 0) is False
+
+    ok_sdk.Pixie16BootModule.assert_not_called()
+    assert "cannot open firmware file" in messages[0]
+
+
+def test_load_dsp_parameters_bad_path(ok_sdk, handler_list, tmp_path):
+    messages = []
+    SDK.add_error_handler(messages.append)
+
+    assert SDK.load_dsp_parameters_from_file(tmp_path / "missing.json") is False
+    (tmp_path / "wrong.txt").write_text("")
+    assert SDK.load_dsp_parameters_from_file(tmp_path / "wrong.txt") is False
+    assert len(messages) == 2
+    ok_sdk.Pixie16LoadDSPParametersFromFile.assert_not_called()
+
+    (tmp_path / "good.json").write_text("")
+    assert SDK.load_dsp_parameters_from_file(tmp_path / "good.json") is True
+
+
+def test_save_dsp_parameters_bad_path(ok_sdk, handler_list, tmp_path):
+    messages = []
+    SDK.add_error_handler(messages.append)
+
+    assert SDK.save_dsp_parameters_as_json(tmp_path / "out.set") is False
+    assert SDK.save_dsp_parameters_as_json(tmp_path / "no" / "out.json") is False
+    assert len(messages) == 2
+    ok_sdk.Pixie16SaveDSPParametersToFile.assert_not_called()
+
+    assert SDK.save_dsp_parameters_as_json(tmp_path / "out.json") is True
+
+
+def test_init_system_returns_bool(ok_sdk):
+    assert SDK.init_system([2], verbose=False) is True

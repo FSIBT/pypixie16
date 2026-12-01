@@ -134,7 +134,6 @@ import ctypes
 import logging
 import os
 from pathlib import Path
-import sys
 import threading
 from typing import Union, Optional
 from collections.abc import Iterable as Iterable_type
@@ -456,7 +455,7 @@ def boot_module(
     ModNum: int,
     BootPattern: int = 0x7F,
     verbose: bool = False,
-) -> None:
+) -> bool:
     """Boot the module(s).
 
     See page 13 of the programming manual.
@@ -489,9 +488,9 @@ def boot_module(
        return True on success and False on error
     """
     for f in [ComFPGAConfigFile, SPFPGAConfigFile, DSPCodeFile, DSPVarFile]:
-        if not f.is_file():
-            print(f"[Error] cannot open firmware file {f}")
-            sys.exit(1)
+        if f is None or not Path(f).is_file():
+            _report_error(f"boot_module: cannot open firmware file {f}")
+            return False
 
     # config option is not used anymore, just pass an empty string
     TrigFPGAConfigFile = " "
@@ -525,11 +524,11 @@ def boot_module(
         CModNum,
         CBootPattern,
     )
-    check_return_code(ret, "boot_module")
-    if ret == 0:
+    success = check_return_code(ret, "boot_module")
+    if success:
         log.debug("Boot Success!")
 
-    return
+    return success
 
 
 def check_external_FIFO_status(module: int) -> int:
@@ -688,7 +687,7 @@ def init_system(
     modules: list[int] | None = None,
     offline_mode: bool = False,
     verbose: bool = True,
-) -> None:
+) -> bool:
     """Initialize the system.
 
     Parameters
@@ -732,33 +731,46 @@ def init_system(
     if env_log_path:
         os.chdir(original_dir)
 
-    check_return_code(ret, "init_system")
+    success = check_return_code(ret, "init_system")
 
-    if ret == 0:
+    if success:
         log.debug("Initialize Success!")
 
-    return
+    return success
 
 
-def load_dsp_parameters_from_file(filename: Path) -> None:
+def load_dsp_parameters_from_file(filename: Path) -> bool:
     """Read the DSP parameter from either an old .set file or a json file.
+
+    Errors are reported like SDK errors (see `check_return_code`).
 
     Parameters
     ----------
     filename
        DSP parameter file (either old .set or new .json)
+
+    Returns
+    -------
+    bool
+       True on success, False on error
     """
-    if not filename.exists():
-        log.error(f"Setting file {filename} does not exist.")
-        return
+    filename = Path(filename)
+    if not filename.is_file():
+        _report_error(
+            f"load_dsp_parameters_from_file: setting file {filename} does not exist."
+        )
+        return False
     if filename.suffix not in [".set", ".json"]:
-        log.error(f"Setting file {filename} needs to be either .set or .json.")
-        return
+        _report_error(
+            f"load_dsp_parameters_from_file: setting file {filename}"
+            " needs to be either .set or .json."
+        )
+        return False
 
     Cfilename = ctypes.c_char_p(bytes(str(filename.absolute()), "utf8"))
 
     ret = SDK.Pixie16LoadDSPParametersFromFile(Cfilename)
-    check_return_code(ret, "load_dsp_parameters_from_file")
+    return check_return_code(ret, "load_dsp_parameters_from_file")
 
 
 def read_data_from_external_FIFO(module: int, words: int) -> np.ndarray:
@@ -1081,23 +1093,37 @@ def read_statistics_from_module(module: int) -> dict:
     return out
 
 
-def save_dsp_parameters_as_json(filename: Path) -> None:
+def save_dsp_parameters_as_json(filename: Path) -> bool:
     """Save the current DSP parameters to a file.
 
-    Uses the new json style.
+    Uses the new json style. Errors are reported like SDK errors (see
+    `check_return_code`).
 
     Parameters
     ----------
     Filename
         DSP parameter file name (with complete path)
+
+    Returns
+    -------
+    bool
+       True on success, False on error
     """
+    filename = Path(filename)
     if not filename.suffix == ".json":
-        log.error("Filename does not end in .json for saving settings")
-        return
+        _report_error(
+            f"save_dsp_parameters_as_json: filename {filename} does not end in .json."
+        )
+        return False
+    if not filename.parent.is_dir():
+        _report_error(
+            f"save_dsp_parameters_as_json: directory {filename.parent} does not exist."
+        )
+        return False
     Cfilename = ctypes.c_char_p(bytes(str(filename.absolute()), "utf8"))
 
     ret = SDK.Pixie16SaveDSPParametersToFile(Cfilename)
-    check_return_code(ret, "save_dsp_parameters_as_json")
+    return check_return_code(ret, "save_dsp_parameters_as_json")
 
 
 def set_DACs(module: int) -> None:

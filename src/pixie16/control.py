@@ -142,7 +142,7 @@ def boot(
     modules: list[int] | None = None,
     boot_pattern: int = 0x7F,
     verbose: bool = False,
-) -> None:
+) -> bool:
     """Boot modules with boot_pattern.
 
     Parameters
@@ -155,16 +155,25 @@ def boot(
         Bit pattern defining what gets booted.
     verbose
         Print some extra information if True
+
+    Returns
+    -------
+    bool
+        True if all modules booted, False otherwise (the error is reported
+        like an SDK error, see `C_library_sdk.add_error_handler`).
     """
     FPGAcom, FPGAsp, dsp_code, dsp_var, setting = config.load_config(section_name)
 
     if modules:
-        for m in modules:
+        results = [
             SDK.boot_module(
                 setting, FPGAcom, FPGAsp, dsp_code, dsp_var, m, boot_pattern, verbose
             )
+            for m in modules
+        ]
+        return all(results)
     else:
-        SDK.boot_module(
+        return SDK.boot_module(
             setting,
             FPGAcom,
             FPGAsp,
@@ -182,8 +191,10 @@ def init_and_boot(
     modules: list[int] | None = None,
     boot_pattern: int = 0x7F,
     verbose: bool = False,
-) -> None:
+) -> bool:
     """Init and boot in one function call.
+
+    Returns True if booting was successful, see `boot`.
 
     Parameters
     ----------
@@ -201,7 +212,7 @@ def init_and_boot(
     if modules is None:
         modules = [2]
     init(modules, offline_mode, verbose)
-    boot(section_name, boot_pattern=boot_pattern, verbose=verbose)
+    return boot(section_name, boot_pattern=boot_pattern, verbose=verbose)
 
 
 def adjust_offsets(modules: Iterable[int] | None = None) -> None:
