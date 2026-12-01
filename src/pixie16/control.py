@@ -723,7 +723,7 @@ def take_MCA_spectra(
 def take_list_mode_data(
     duration: float,
     modules: Iterable[int] | None = None,
-) -> list[np.ndarray]:
+) -> dict[int, np.ndarray]:
     """Take list mode data for a certain time.
 
     It also stops at 1 Gb of raw data to avoid too much memory use.
@@ -739,10 +739,12 @@ def take_list_mode_data(
 
     Returns
     -------
-    List of numpy arrays
+    dict[int, np.ndarray]
+       The raw data for each module, indexed by module number (0, 1, ...).
     """
     if modules is None:
         modules = module_list
+    modules = list(modules)
 
     start_list_mode_run()
 
@@ -756,20 +758,20 @@ def take_list_mode_data(
         task = progress.add_task("Traces", total=duration)
 
         while (time.time() - start < duration) and (raw_data_length < 1e9):
-            data = read_list_mode_fifo(threshold=32 * 1024)
+            data = read_list_mode_fifo(threshold=32 * 1024, modules=modules)
             for i, d in enumerate(data):
                 if d is not None:
                     raw_data[i].append(d)
                     raw_data_length += len(d)
             dt = time.time() - start
-            progress.update(task, advance=dt)
+            progress.update(task, completed=dt)
         progress.update(task, completed=duration)
 
     end_run()
     time.sleep(0.5)
 
     # read remainig data from pixie
-    tmp = read_list_mode_fifo(check=False)
+    tmp = read_list_mode_fifo(check=False, modules=modules)
     for i, d in enumerate(tmp):
         if d is not None:
             raw_data[i].append(d)

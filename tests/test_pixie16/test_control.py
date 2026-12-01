@@ -192,3 +192,53 @@ def test_take_MCA_spectra_polls_module_numbers(real_control):
     assert polled == {2}
     read = [c.args for c in real_control.SDK.read_histogram_from_module.call_args_list]
     assert read == [(2, 0), (2, 5)]
+
+
+def test_take_list_mode_data_uses_modules(real_control, monkeypatch):
+    calls = []
+
+    def fake_fifo(check=True, threshold=64, modules=None):
+        calls.append(list(modules))
+        return [np.array([1, 2], dtype=np.uint32) for _ in modules]
+
+    monkeypatch.setattr(real_control, "read_list_mode_fifo", fake_fifo)
+    real_control.module_list = [2, 3, 4]
+
+    out = real_control.take_list_mode_data(0.01, modules=[2, 3])
+
+    assert calls and all(c == [2, 3] for c in calls)
+    assert isinstance(out, dict)
+    assert set(out) == {0, 1}
+    assert all(len(v) % 2 == 0 and len(v) >= 2 for v in out.values())
+
+
+def test_take_list_mode_data_progress(real_control, monkeypatch):
+    updates = []
+
+    class FakeProgress:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def add_task(self, description, total):
+            return 1
+
+        def update(self, task, **kwargs):
+            updates.append(kwargs)
+
+    times = iter([0.0, 1.0, 2.0, 3.0, 4.0, 5.0])
+    monkeypatch.setattr(real_control.time, "time", lambda: next(times))
+    monkeypatch.setattr(real_control, "Progress", FakeProgress)
+    monkeypatch.setattr(
+        real_control,
+        "read_list_mode_fifo",
+        lambda check=True, threshold=64, modules=None: [np.array([], np.uint32)],
+    )
+
+    real_control.take_list_mode_data(3.5, modules=[2])
+
+    # progress is set to the elapsed time, not advanced by it
+    assert all("advance" not in u for u in updates)
+    assert [u["completed"] for u in updates] == [2.0, 4.0, 3.5]
