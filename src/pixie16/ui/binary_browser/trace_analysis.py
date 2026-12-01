@@ -170,7 +170,10 @@ class FastTrigger(QWidget):
         N = sorted({int(n) for n in N})
 
         self.trace_plot.axes.clear()
-        self.raw_data = np.array([events[n].trace for n in N])
+        # traces can have different lengths; crop them to a common
+        # length that is a multiple of 5 (one FPGA cycle)
+        length = min(len(events[n].trace) for n in N) // 5 * 5
+        self.raw_data = np.array([events[n].trace[:length] for n in N])
         self.data_FPGA = convert_trace_to_FPGA(self.raw_data)
         for i, ft in enumerate(self.data_FPGA):
             self.trace_plot.axes.plot(ft, color=self.colors[i], drawstyle="steps-mid")

@@ -129,3 +129,12 @@ def test_failed_fast_trigger_clears_triggers(browser):
     assert len(ft.triggers_fpga) == 3
     assert all(len(t) == 0 for t in ft.triggers_fpga)
     assert np.all(ft.energy_values == 0)
+
+
+def test_traces_with_different_lengths(browser):
+    """pixie16-data-01.bin has traces of 10816 and 10560 samples."""
+    browser.open_file(FILES / "pixie16-data-01.bin")
+    assert browser.channels == [0]
+    raw = browser.fasttrigger.raw_data
+    assert raw.ndim == 2
+    assert raw.shape[1] == 10560
