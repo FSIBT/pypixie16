@@ -14,6 +14,7 @@ class ChannelSelect(QHBoxLayout):
         self.main = main
 
     def clear_channels(self):
+        self.channels = []
         while self.count():
             item = self.takeAt(0)
             widget = item.widget()

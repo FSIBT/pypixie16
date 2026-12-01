@@ -126,6 +126,8 @@ class BinaryApp(BaseApp):
         self.fasttrigger.add_channels()
 
         self.channel_select.clear_channels()
+        # by default show all channels of the new file
+        self.selected_channels = []
         self.channel_select.add_channels()
 
     def tab_change(self, i):

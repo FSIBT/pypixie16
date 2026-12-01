@@ -10,6 +10,7 @@ matplotlib.use("Agg")
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from matplotlib import pyplot as plt  # noqa: E402
 import pytest  # noqa: E402
 
 from PyQt6.QtWidgets import QApplication  # noqa: E402
@@ -44,6 +45,7 @@ def browser(qapp, qt_exceptions):
     yield window
     window.close()
     window.deleteLater()
+    plt.close("all")
 
 
 def test_start(browser):
@@ -61,3 +63,18 @@ def test_load_single_channel_file(browser):
     browser.dataview.selectRow(0)
     browser.tab_change(1)
     assert len(browser.traces.fig.axes) == 1
+
+
+def test_load_second_file_resets_channel_buttons(browser):
+    browser.open_file(SINGLE_CHANNEL)
+    browser.open_file(TWO_CHANNELS)
+    assert browser.channels == [9, 10]
+    assert sorted(browser.selected_channels) == [9, 10]
+    # one button per channel plus "All"
+    assert len(browser.channel_select.channels) == 3
+    # toggling a channel works with the new buttons
+    button = browser.channel_select.channels[1]
+    button.click()
+    assert browser.selected_channels == [9]
+    button.click()
+    assert sorted(browser.selected_channels) == [9, 10]
