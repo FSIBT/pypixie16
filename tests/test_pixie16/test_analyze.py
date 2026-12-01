@@ -149,6 +149,25 @@ class TestCalculateFilter:
         with pytest.raises(AssertionError):
             pixie16.analyze.calculate_filter(make_step_traces(N=1), L=0.001)
 
+    @pytest.mark.parametrize("filter_range", [1, 2])
+    def test_filter_range(self, filter_range):
+        """L, G are in us also for filter_range > 0: same timing and amplitude."""
+        traces = make_step_traces(N=1, M=1000, start=400, baseline=100, height=10)
+        out0 = pixie16.analyze.calculate_filter(traces, L=0.2, G=0.08)
+        out = pixie16.analyze.calculate_filter(
+            traces, L=0.2, G=0.08, filter_range=filter_range
+        )
+        # the output is shorter by (2L+G-1) decimated steps
+        d = 2**filter_range
+        assert out.shape[1] == 1000 - (48 // d - 1) * 5 * d
+        # same plateau height
+        assert out.max() == pytest.approx(out0.max())
+        assert out.max() == pytest.approx(5 * 10)
+        # the rising edge is at the same position, within one decimated step
+        rise0 = np.argmax(out0[0] > 0)
+        rise = np.argmax(out[0] > 0)
+        assert abs(rise - rise0) <= 5 * 2**filter_range
+
 
 class TestConvertTraceToFPGA:
     def test_group_of_1D(self):

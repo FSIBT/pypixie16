@@ -368,20 +368,30 @@ def calculate_filter(traces, L=0.02, G=0.02, filter_range=0):
     Parameters
     ----------
     traces : np.ndarray
-        Input trace data. Shape (N, M) for N traces of M samples each.
-        Trace length M must be a multiple of 5.
+        Raw input trace data (2 ns samples). Shape (N, M) for N traces
+        of M samples each. Trace length M must be a multiple of
+        5*2**filter_range.
     L : float, default=0.02
         Rise time (integration length) in microseconds.
     G : float, default=0.02
         Gap time between integration regions in microseconds.
     filter_range : int, default=0
-        Filter range parameter (currently unused in implementation).
+        Filter range (e.g. SlowFilterRange for the energy filter). The
+        filter runs on decimated data, where each point is the sum of
+        5*2**filter_range samples (2**filter_range FPGA cycles). L and G
+        are rounded to multiples of 2**filter_range FPGA cycles, as on
+        the Pixie-16, where the filter lengths are given in units of the
+        decimated clock.
 
     Returns
     -------
     np.ndarray
-        Filtered traces with shape (N, M-2L-G+1) where timing parameters
-        are converted to FPGA clock cycles.
+        Filtered traces, expanded back to 2 ns time steps, with shape
+        (N, M - (2*L + G - 1)*5*2**filter_range) where L and G are in
+        units of 2**filter_range FPGA cycles.
+        The output is normalised by L (in FPGA cycles), so that a step of
+        height h in the raw trace results in a plateau of 5*h independent
+        of filter_range.
 
     Raises
     ------
@@ -406,14 +416,18 @@ def calculate_filter(traces, L=0.02, G=0.02, filter_range=0):
     # L,G must be integers such that they can be used in setting
     # lengths. Round instead of truncating, since e.g. 0.29*100 is
     # 28.999... in floating point.
-    L = int(round(L * 100))
-    G = int(round(G * 100))
+    #
+    # With a filter range, the filter runs on decimated data and L, G
+    # are given in units of 2**filter_range FPGA cycles.
+    filter_range = int(filter_range)
+    decimation = 2**filter_range
+    L = int(round(L * 100 / decimation))
+    G = int(round(G * 100 / decimation))
 
     # Ensure a length of integration: L,G>0
     assert L > 0 and G > 0
 
     # Ensure traces are in appropriate configuration for FPGA cycles too
-    filter_range = int(filter_range)
     traces = convert_trace_to_FPGA(traces, filter_range)
 
     # Reassert shape here until I verify that convert_trace_to_FPGA doesn't change it
@@ -430,9 +444,12 @@ def calculate_filter(traces, L=0.02, G=0.02, filter_range=0):
             axis=1
         ) - traces[:, k - 2 * L - G + 1 : k - L - G + 1].sum(axis=1)
 
-    # scale to 2 ns timesteps
-    result = np.repeat(result, 5, axis=1)
-    result = result / L
+    # scale to 2 ns timesteps: each decimated point covers
+    # 5*2**filter_range samples
+    result = np.repeat(result, 5 * decimation, axis=1)
+    # normalise by L in FPGA cycles, so that the amplitude does not
+    # depend on filter_range
+    result = result / (L * decimation)
 
     return result
 
