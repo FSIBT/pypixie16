@@ -41,6 +41,7 @@ except ImportError as e:
     px = None
 
 from .binary_loader import BinaryFileLoader
+from .event_bridge import EventBridge
 
 # Import the plotting modules
 from pixie16.ui.scope.mca_spectrum_plotter import MCASpectrumPlotter
@@ -166,6 +167,12 @@ class PixieScopeApp(QMainWindow):
                     sys.exit(1)
 
         # Data acquisition components
+        # Live list mode events are decoded in LiveDataReader's worker thread;
+        # the bridge hands them to process_list_mode_event on the GUI thread.
+        self.live_event_bridge = EventBridge(
+            lambda event: self.process_list_mode_event(event), parent=self
+        )
+        self._reported_dropped_events = 0
         self.live_reader = None
         self.data_source = None
         self.is_acquiring = False
@@ -620,11 +627,11 @@ class PixieScopeApp(QMainWindow):
             self.live_reader = LiveDataReader()
             self.data_source = LiveDataSourceInterface(self.live_reader)
 
-            # Add event callback with debugging
-            def debug_event_callback(event):
-                self.process_list_mode_event(event)
-
-            self.live_reader.add_event_callback(debug_event_callback)
+            # The callback runs in the reader's worker thread: only queue the
+            # event there, it is processed on the GUI thread.
+            self.live_event_bridge.start()
+            self._reported_dropped_events = 0
+            self.live_reader.add_event_callback(self.live_event_bridge.put)
             print("✓ Event callback added")
 
             if self.dummy_mode:
@@ -819,6 +826,9 @@ class PixieScopeApp(QMainWindow):
                     self.swap_right_panel_controls(None)
 
             self.is_acquiring = False
+
+            # Discard live events that are still queued for the GUI
+            self.live_event_bridge.stop()
 
             # Stop data source
             if hasattr(self, "data_source") and self.data_source:
@@ -1815,6 +1825,13 @@ class PixieScopeApp(QMainWindow):
                 )
 
             self._check_memory_usage(memory_mb, memory_threshold, warning_threshold)
+
+            dropped = self.live_event_bridge.dropped
+            if dropped > self._reported_dropped_events:
+                self._reported_dropped_events = dropped
+                message = f"Display cannot keep up: skipped {dropped} events so far"
+                logger.warning(message)
+                self.statusBar().showMessage(message)
 
             # Update live reader statistics
             if self.live_reader:

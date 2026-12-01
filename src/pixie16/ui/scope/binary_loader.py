@@ -3,6 +3,7 @@ binary_loader.py
 Binary file loader that integrates with scope's existing Start/Stop buttons
 """
 
+import threading
 import time
 import os
 import struct
@@ -29,7 +30,14 @@ from pixie16.read import read_list_mode_data_as_events
 class BinaryReplayThread(QThread):
     progress_update = pyqtSignal(int, int)  # current, total
     mca_histogram_update = pyqtSignal(dict)  # For MCA mode: {channel: histogram}
-    event_ready = pyqtSignal(object)  # single event, auto-queued to GUI thread
+    # One list of events per batch (at most ~10 per second), auto-queued to
+    # the GUI thread. A signal per event floods the Qt event queue.
+    events_ready = pyqtSignal(list)
+
+    # Batches handed to the GUI thread but not yet processed there. The
+    # thread waits instead of queueing more, so a slow GUI slows the replay
+    # down rather than piling up events in the Qt event queue.
+    MAX_OUTSTANDING_BATCHES = 2
     replay_finished = pyqtSignal()
 
     def __init__(self, events, parent_scope, binary_loader):
@@ -39,6 +47,9 @@ class BinaryReplayThread(QThread):
         self.binary_loader = binary_loader
         self.is_running = False
         self.is_paused = False
+        self.cancelled = False  # set by stop(); queued batches are then dropped
+        self._outstanding_lock = threading.Lock()
+        self._outstanding_batches = 0
 
         self.mca_histograms = {}
         self.last_mca_update = 0
@@ -67,19 +78,21 @@ class BinaryReplayThread(QThread):
             # Process a batch of events
             batch_end = min(current_index + events_per_batch, len(self.events))
 
-            for i in range(current_index, batch_end):
+            # Check current_mode dynamically so mode switches mid-replay
+            # are respected
+            current_mode = self.parent_scope.current_mode
+            if current_mode == "mca_mode":
+                for i in range(current_index, batch_end):
+                    if not self.is_running:
+                        break
+                    self._process_event_for_mca(self.events[i])
+            elif current_mode == "list_mode":
+                self._wait_for_gui()
                 if not self.is_running:
                     break
-
-                event = self.events[i]
-
-                # Check current_mode dynamically so mode switches mid-replay
-                # are respected
-                current_mode = self.parent_scope.current_mode
-                if current_mode == "mca_mode":
-                    self._process_event_for_mca(event)
-                elif current_mode == "list_mode":
-                    self.event_ready.emit(event)
+                with self._outstanding_lock:
+                    self._outstanding_batches += 1
+                self.events_ready.emit(self.events[current_index:batch_end])
 
             current_index = batch_end
 
@@ -114,6 +127,18 @@ class BinaryReplayThread(QThread):
         self.replay_finished.emit()
         self.is_running = False
 
+    def _wait_for_gui(self):
+        while self.is_running:
+            with self._outstanding_lock:
+                if self._outstanding_batches < self.MAX_OUTSTANDING_BATCHES:
+                    return
+            time.sleep(0.005)
+
+    def batch_done(self):
+        """Called on the GUI thread once a batch from events_ready is processed."""
+        with self._outstanding_lock:
+            self._outstanding_batches = max(0, self._outstanding_batches - 1)
+
     def _process_event_for_mca(self, event):
         try:
             channel = getattr(event, "channel", 0)
@@ -138,6 +163,7 @@ class BinaryReplayThread(QThread):
         self.is_paused = False
 
     def stop(self):
+        self.cancelled = True
         self.is_running = False
         if not self.wait(3000):  # 3 second timeout
             print("WARNING: Replay thread did not exit within 3s, terminating")
@@ -485,12 +511,10 @@ class BinaryFileLoader(QWidget):
             )
             # fmt: on
 
-            # Connect signals (event_ready auto-queues to GUI thread)
+            # Connect signals (events_ready auto-queues to GUI thread)
             self.replay_thread.progress_update.connect(self.update_progress)
             self.replay_thread.replay_finished.connect(self.on_replay_finished)
-            self.replay_thread.event_ready.connect(
-                self.parent_scope.process_list_mode_event
-            )
+            self.replay_thread.events_ready.connect(self._on_replay_events)
 
             # Connect MCA-specific signal
             self.replay_thread.mca_histogram_update.connect(self._update_mca_display)
@@ -510,6 +534,18 @@ class BinaryFileLoader(QWidget):
         except Exception as e:
             print(f"Error starting binary replay: {e}")
             return False
+
+    def _on_replay_events(self, events):
+        thread = self.sender()
+        try:
+            # Batches still queued from a replay that has been stopped are
+            # discarded
+            if thread is self.replay_thread and not thread.cancelled:
+                for event in events:
+                    self.parent_scope.process_list_mode_event(event)
+        finally:
+            if thread is not None:
+                thread.batch_done()
 
     def _update_mca_display(self, histograms):
         try:

@@ -6,6 +6,7 @@ platform; no hardware or XIA SDK is needed.
 
 import os
 import signal
+import threading
 import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -16,13 +17,14 @@ pytest.importorskip("PyQt6")
 pytest.importorskip("pyqtgraph")
 
 from PyQt6.QtCore import QThread  # noqa: E402
-from PyQt6.QtWidgets import QApplication  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from pixie16.ui.scope import app as app_module  # noqa: E402
 from pixie16.ui.scope.data_manager import DataSettingsManager  # noqa: E402
 
 BIN_DIR = os.path.join(os.path.dirname(__file__), "files", "bin")
 BIN_FILE = os.path.join(BIN_DIR, "pixie16_binary_data-00.bin")
+BIN_FILE_LARGE = os.path.join(BIN_DIR, "pixie16_binary_data-full.bin")
 
 
 @pytest.fixture(scope="session")
@@ -53,7 +55,13 @@ def wait_until(qapp, predicate, timeout=5.0):
 
 
 @pytest.fixture
-def make_scope(qapp, tmp_path, monkeypatch):
+def dialogs():
+    """Message boxes the scope tried to show (title, text)."""
+    return []
+
+
+@pytest.fixture
+def make_scope(qapp, tmp_path, monkeypatch, dialogs):
     """Factory for dummy-mode scopes that are always closed afterwards."""
     # Keep auto-save output and QSettings out of the user's directories
     monkeypatch.setattr(
@@ -61,6 +69,17 @@ def make_scope(qapp, tmp_path, monkeypatch):
         "DataSettingsManager",
         lambda: DataSettingsManager({"data_directory": str(tmp_path)}),
     )
+    # A modal dialog would block the headless test forever
+    for name in ("critical", "warning", "information", "question"):
+        monkeypatch.setattr(
+            QMessageBox,
+            name,
+            staticmethod(
+                lambda *args, _name=name, **kwargs: (
+                    dialogs.append((_name, args[1:3])) or QMessageBox.StandardButton.No
+                )
+            ),
+        )
     old_handlers = {
         sig: signal.getsignal(sig)
         for sig in (signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGHUP", None))
@@ -193,6 +212,134 @@ def test_binary_file_loads_in_background(scope, qapp):
     loader = load_binary_file(qapp, scope)
     assert loader.total_events > 0
     assert loader.loading_thread.isFinished()
+
+
+def record_processed_events(scope, monkeypatch):
+    """Replace process_list_mode_event, recording the thread it runs in."""
+    calls = []
+    monkeypatch.setattr(
+        scope,
+        "process_list_mode_event",
+        lambda event: calls.append((event, threading.get_ident())),
+    )
+    return calls
+
+
+def test_replay_runs_to_completion_on_gui_thread(scope, qapp, monkeypatch):
+    loader = load_binary_file(qapp, scope, BIN_FILE_LARGE)
+    loader.rate_spin.setValue(100000)
+    calls = record_processed_events(scope, monkeypatch)
+
+    scope.start_acquisition()
+    assert scope.is_acquiring
+    assert wait_until(qapp, lambda: not scope.is_acquiring, timeout=10)
+
+    assert len(calls) == loader.total_events
+    assert {thread for _, thread in calls} == {threading.get_ident()}
+    assert scope.start_btn.isEnabled()
+    assert not loader.replay_thread.isRunning()
+    assert not scope.spectrum_tab.update_timer.isActive()
+
+
+def test_replay_stop_discards_queued_batches(scope, qapp, monkeypatch):
+    loader = load_binary_file(qapp, scope, BIN_FILE_LARGE)
+    loader.rate_spin.setValue(10)  # 1 event per 100 ms batch
+    calls = record_processed_events(scope, monkeypatch)
+
+    scope.start_acquisition()
+    process_events(qapp, 0.25)
+    scope.stop_acquisition()
+    seen = len(calls)
+    process_events(qapp, 0.3)
+
+    assert scope.is_acquiring is False
+    assert not loader.replay_thread.isRunning()
+    assert len(calls) == seen
+    assert seen < loader.total_events
+
+
+# --------------------------------------------------------------------------
+# live list mode: events from the reader thread reach the GUI thread
+# --------------------------------------------------------------------------
+
+
+def test_event_bridge_delivers_on_gui_thread_in_chunks(qapp):
+    from pixie16.ui.scope.event_bridge import EventBridge
+
+    received = []
+    bridge = EventBridge(
+        lambda e: received.append((e, threading.get_ident())),
+        max_pending=1000,
+        max_per_drain=10,
+    )
+    bridge.start()
+
+    worker = threading.Thread(target=lambda: [bridge.put(i) for i in range(100)])
+    worker.start()
+    worker.join()
+    assert wait_until(qapp, lambda: len(received) == 100)
+
+    assert [e for e, _ in received] == list(range(100))
+    assert {t for _, t in received} == {threading.get_ident()}
+    assert bridge.dropped == 0
+
+
+def test_event_bridge_drops_oldest_when_gui_falls_behind(qapp):
+    from pixie16.ui.scope.event_bridge import EventBridge
+
+    received = []
+    bridge = EventBridge(received.append, max_pending=50)
+    bridge.start()
+    bridge.put_many(range(200))  # no event loop in between: GUI is "busy"
+    process_events(qapp)
+
+    assert received == list(range(150, 200))
+    assert bridge.dropped == 150
+
+
+def test_event_bridge_discards_queued_events_on_stop(qapp):
+    from pixie16.ui.scope.event_bridge import EventBridge
+
+    received = []
+    bridge = EventBridge(received.append)
+    bridge.start()
+    bridge.put_many(range(10))
+    bridge.stop()
+    bridge.put(99)  # late event from the reader thread
+    process_events(qapp)
+    assert received == []
+
+    bridge.start()
+    bridge.put(1)
+    process_events(qapp)
+    assert received == [1]
+
+
+def test_live_reader_callback_does_not_touch_widgets(scope, qapp, monkeypatch):
+    calls = record_processed_events(scope, monkeypatch)
+
+    scope.start_acquisition()
+    callbacks = list(scope.live_reader.event_callbacks)
+    assert callbacks
+
+    def reader_thread():
+        for i in range(20):
+            for callback in callbacks:
+                callback(i)
+
+    worker = threading.Thread(target=reader_thread)
+    worker.start()
+    worker.join()
+    assert calls == []  # nothing ran in the reader thread
+
+    assert wait_until(qapp, lambda: len(calls) == 20)
+    assert {t for _, t in calls} == {threading.get_ident()}
+
+    scope.stop_acquisition()
+    for callback in callbacks:
+        callback("late")
+    process_events(qapp)
+    assert len(calls) == 20
 
 
 # --------------------------------------------------------------------------
