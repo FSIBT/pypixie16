@@ -258,14 +258,18 @@ Old traces have a different sample count than new traces. Mixing them causes num
 
 ### Running Tests
 ```bash
-# All tests (186 pass, 21 integration tests fail without hardware)
-pytest tests/ -v
+# All tests that don't need hardware (headless scope tests run offscreen)
+QT_QPA_PLATFORM=offscreen pytest tests/
 
-# Just the unit tests (skip hardware integration)
-pytest tests/ -v --ignore=tests/test_pixie_scope_integration.py
+# Also run the hardware tests (needs a booted Pixie-16 crate)
+PIXIE16_TEST_SLOT=2 pytest tests/test_pixie_scope_integration.py --hardware
 ```
 
-The 21 failing integration tests in `test_pixie_scope_integration.py` test methods that don't exist on `DynamicPixieHardwareManager` (e.g., `read_parameter` should be `get_parameter`). These are pre-existing — the tests were written for a planned API that was never fully implemented.
+`tests/test_pixiescope.py` drives the real `PixieScopeApp` in dummy mode
+(startup/close, mode switching, Apply, binary replay, shutdown, presets).
+The tests in `test_pixie_scope_integration.py` are marked `hardware` and are
+skipped unless `--hardware` is given; they restore the module settings after
+each test.
 
 ### Testing Without Hardware
 The scope can run in **dummy mode** (no hardware connected). It won't acquire real data but you can test the UI, parameter controls, and binary file replay.
@@ -470,8 +474,7 @@ Steps 1-2 fire for every event regardless. Steps 3-6 only fire when there's a re
 2. **FWHM calculator** — works but fit convergence can be poor on low-statistics peaks. No automatic peak detection — user must manually place ROIs.
 3. **TRIGGER_THRESHOLD capping** — the DSP silently caps the value based on filter settings. The scope shows the capped value but doesn't explain WHY. Could add a tooltip or warning.
 4. **MCA mode** — less tested than list mode. The `mca_spectrum_plotter.py` is a simpler version of `spectrum_plotter.py`.
-5. **Integration tests** — 21 tests in `test_pixie_scope_integration.py` fail because they test methods that don't exist (`read_parameter` should be `get_parameter`, etc.).
-6. **Multi-module support** — module selector exists but is effectively locked to module 0. Multi-module setups are untested.
+5. **Multi-module support** — module selector exists but is effectively locked to module 0. Multi-module setups are untested.
 
 ## Contact and Resources
 
