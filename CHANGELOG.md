@@ -12,12 +12,13 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 - `pixie16.pipeline` is now a package and `Task` and `Pipeline` were
   refactored, so custom tasks may need to be updated
 - The `SetDefaults` task was removed
-- Python 3.9 and the `fast` extra (`cbitstruct`) are no longer supported
+- Python 3.9 and 3.10 and the `fast` extra (`cbitstruct`) are no longer supported
 - `Settings` now uses the same values as settings dicts, e.g., times are
   in us instead of raw FPGA values
 
 ### Added
-- Python 3.14 added to CI
+- Python 3.14 and 3.15 support
+- CI: tests run on Linux, Windows and macOS, plus a ruff lint check
 - new pixie16-scope: live view of data and ability to replay binary data files
 - Tests: synthetic event tests, API coverage, and benchmarks for list-mode reader
 - Pipeline: persistent tasks with ZMQ-based communication
@@ -44,7 +45,7 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 - Updated copyright year to 2026
 - Updated author list in pyproject.toml
 - Switched to using ruff instead of pyupgrade and black
-- Minimum python required: 3.10 (to stay in sync with numpy)
+- Minimum python required: 3.11 (to stay in sync with numpy and pandas)
 - Update for numpy 2.0: numpy.ndarray no longer uses newbyteorder directly
 - Better error message if binary files are loaded out of order
 - DataAcquisition UI: improved layout and status display
