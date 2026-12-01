@@ -131,14 +131,17 @@ def unpack_extra_header(data, extra_header_length):
         extra_header_length: Number of 32-bit words in extra header
 
     Raises:
-        KeyError: If extra_header_length is not a valid value (indicates corrupt data)
+        CorruptDataError: If extra_header_length is not a valid value (indicates
+            corrupt data). This is a subclass of KeyError.
     """
     # Valid extra header lengths
     valid_lengths = {2, 4, 6, 8, 10, 12, 14}
 
     if extra_header_length not in valid_lengths:
-        # Raise KeyError to match original behavior (for out-of-order file detection)
-        raise KeyError(extra_header_length)
+        # CorruptDataError is a KeyError, which is used for out-of-order file detection
+        raise CorruptDataError(
+            f"Corrupt event header: invalid extra header length {extra_header_length}."
+        )
 
     if hasattr(data, "tobytes"):
         data = data.tobytes()
@@ -208,6 +211,49 @@ class EmptyError(Exception):
 
 class LeftoverBytesError(Exception):
     """To be raised if a partial event is left in the byte stream/file."""
+
+
+class CorruptDataError(KeyError, ValueError):
+    """An event header contains impossible values.
+
+    This usually means that the data is corrupt or that files were
+    given in the wrong order, so that we are not at the start of an
+    event.
+
+    Subclasses KeyError for backwards compatibility (invalid header
+    lengths used to raise a plain KeyError) and ValueError, since that
+    is what it actually is.
+    """
+
+    def __str__(self):
+        # KeyError would show the repr() of the message
+        return str(self.args[0]) if self.args else ""
+
+
+# valid number of 32-bit words in an event header: 4 base words plus
+# optional energy sums (4), QDC sums (8) and external timestamp (2)
+VALID_HEADER_LENGTHS = frozenset({4, 6, 8, 10, 12, 14, 16, 18})
+
+
+def check_header(header: dict) -> None:
+    """Raise CorruptDataError if the header lengths are impossible.
+
+    Without this check, an event length of 0 would never advance the
+    reader (endless loop) and an event length shorter than the header
+    length would result in reads with a negative size.
+    """
+    header_length = header["Header Length"]
+    event_length = header["Event Length"]
+    if header_length not in VALID_HEADER_LENGTHS:
+        raise CorruptDataError(
+            f"Corrupt event header: invalid header length {header_length} "
+            f"(event length {event_length})."
+        )
+    if event_length < header_length:
+        raise CorruptDataError(
+            f"Corrupt event header: event length {event_length} is shorter "
+            f"than the header length {header_length}."
+        )
 
 
 class FileReader:
@@ -410,6 +456,7 @@ class ListModeDataReader:
         # Read header (4 32-bit words = 16 bytes) and extract fields using bitwise operations
         header_data = self.reader.read(4)
         h = unpack_header(header_data)
+        check_header(h)
 
         header_length = h["Header Length"]
         extra_header_length = header_length - 4
@@ -418,7 +465,6 @@ class ListModeDataReader:
         # Read additional header fields if present
         if extra_header_length > 0:
             extra_data = self.reader.read(extra_header_length, 4)
-            # Will raise KeyError if extra_header_length is invalid (corrupt/out-of-order data)
             event_values = unpack_extra_header(extra_data, extra_header_length)
             h.update(event_values)
 
@@ -517,6 +563,7 @@ def timestamps_sizes_and_channel_from_files_generator(files):
             while not r.done:
                 header_data = r.read(4)
                 event_header = unpack_header(header_data)
+                check_header(event_header)
 
                 header_length = event_header["Header Length"]
                 extra_header_length = header_length - 4
