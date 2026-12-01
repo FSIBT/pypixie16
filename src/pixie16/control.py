@@ -1067,9 +1067,11 @@ def change_setting_from_dict(settings: dict, call_pixie: bool | None = True):
         elif name in MODULE_PARAMETERS:
             # for a module parameter things are a bit simpler, since we don't
             # have to scale things from a single value
-            for module in modules:
+            for module in sorted(modules):
                 # we still need to handle some parameters that have bit values
-                # for which we defined our own names
+                # for which we defined our own names. Use separate variables
+                # for the output, so that `name` and `value` stay unchanged
+                # for the next module.
                 if name in BIT_PARAMETERS:
                     pixie_param_name = BIT_PARAMETERS[name]
                     if call_pixie:
@@ -1078,11 +1080,14 @@ def change_setting_from_dict(settings: dict, call_pixie: bool | None = True):
                         )
                     else:
                         bit_param_val = [False] * 32
-                    value = _change_bit_parameter(name, value, bit_param_val)
-                    name = pixie_param_name
+                    value_out = _change_bit_parameter(name, value, bit_param_val)
+                    name_out = pixie_param_name
+                else:
+                    value_out = value
+                    name_out = name
                 if call_pixie:
-                    SDK.write_single_module_parameter(name, value, module)
-                out.append(["module", name, value, module])
+                    SDK.write_single_module_parameter(name_out, value_out, module)
+                out.append(["module", name_out, value_out, module])
 
         else:
             print(f"[red]Error[/] {name} not a valid Pixie16 parameter name.")

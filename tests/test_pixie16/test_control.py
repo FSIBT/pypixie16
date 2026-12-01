@@ -1,3 +1,5 @@
+from unittest import mock
+
 import pytest
 
 import pixie16
@@ -78,3 +80,83 @@ def test_expand_list():
 
     result = pixie16.control._expand_list(tmp, 3)
     assert result == [[1, 2, 3], [1, 2, 3], [1, 2, 3]]
+
+
+def test_change_setting_from_dict_bit_parameter_two_modules():
+    """Each module must get its own bit list computed from the bit name."""
+    settings = {"channels": [(0, 0), (1, 0)], "Director": True}
+
+    out = pixie16.control.change_setting_from_dict(settings, call_pixie=False)
+
+    expected = [False] * 32
+    expected[31 - 4] = True
+    assert out == [
+        ["module", "MODULE_CSRB", expected, 0],
+        ["module", "MODULE_CSRB", expected, 1],
+    ]
+    # the second module must not reuse the list modified for the first one
+    assert out[0][2] is not out[1][2]
+
+
+def test_change_setting_from_dict_bit_parameter_two_modules_sdk(monkeypatch):
+    """Module bit parameters are read and written per module."""
+    current = {0: [False] * 32, 1: [True] * 32}
+    fake_sdk = mock.MagicMock()
+    fake_sdk.read_single_module_parameter.side_effect = (
+        lambda name, module, convert_bit_pattern: list(current[module])
+    )
+    monkeypatch.setattr(pixie16.control, "SDK", fake_sdk)
+
+    settings = {"channels": [(0, 3), (1, 5)], "SortEvents": False}
+    pixie16.control.change_setting_from_dict(settings)
+
+    calls = fake_sdk.write_single_module_parameter.call_args_list
+    assert len(calls) == 2
+    written = {c.args[2]: (c.args[0], c.args[1]) for c in calls}
+    expected1 = [True] * 32
+    expected1[31 - 12] = False
+    assert written[0] == ("MODULE_CSRB", [False] * 32)
+    assert written[1] == ("MODULE_CSRB", expected1)
+
+
+def test_change_setting_from_dict_module_parameter_two_modules():
+    settings = {"channels": [(0, 0), (0, 1), (1, 0)], "SLOW_FILTER_RANGE": 3}
+
+    out = pixie16.control.change_setting_from_dict(settings, call_pixie=False)
+
+    assert out == [
+        ["module", "SLOW_FILTER_RANGE", 3, 0],
+        ["module", "SLOW_FILTER_RANGE", 3, 1],
+    ]
+
+
+def test_change_setting_from_dict_channel_bit_parameter():
+    settings = {"channels": [(0, 1), (1, 2)], "Polarity": ["positive", "negative"]}
+
+    out = pixie16.control.change_setting_from_dict(settings, call_pixie=False)
+
+    assert [x[1] for x in out] == ["CHANNEL_CSRA", "CHANNEL_CSRA"]
+    assert [(x[3], x[4]) for x in out] == [(0, 1), (1, 2)]
+
+
+def test_change_bit_parameter():
+    bits = pixie16.control._change_bit_parameter("Director", True, [False] * 32)
+    assert bits.index(True) == 31 - 4
+    assert sum(bits) == 1
+
+    bits = pixie16.control._change_bit_parameter("Polarity", "positive", [False] * 32)
+    assert bits[31 - 5] is True
+    assert sum(bits) == 1
+
+    bits = pixie16.control._change_bit_parameter("Polarity", "negative", [True] * 32)
+    assert bits[31 - 5] is False
+    assert sum(bits) == 31
+
+    bits = pixie16.control._change_bit_parameter(
+        "RejectPileup", "pileup-only", [False] * 32
+    )
+    assert bits[31 - 15] and bits[31 - 16]
+    assert sum(bits) == 2
+
+    with pytest.raises(AssertionError):
+        pixie16.control._change_bit_parameter("Director", "yes", [False] * 32)
