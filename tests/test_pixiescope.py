@@ -192,3 +192,33 @@ def test_auto_save_follows_mode_switch(scope):
     scope.mode_combo.setCurrentText("List Mode")
     assert "mca_spectrum" not in sources
     assert sources["traces"] is scope.spectrum_tab
+
+
+# --------------------------------------------------------------------------
+# memory guard
+# --------------------------------------------------------------------------
+
+
+def test_memory_guard_clears_once_and_tells_the_user(scope, monkeypatch):
+    class FakeProcess:
+        rss = 5000 * 1024 * 1024
+
+        def memory_info(self):
+            return self
+
+    monkeypatch.setattr(app_module.psutil, "Process", FakeProcess)
+    cleared = []
+    monkeypatch.setattr(scope, "clear_all_buffers", lambda: cleared.append(1))
+
+    for _ in range(5):
+        scope.update_status()
+
+    assert len(cleared) == 1
+    assert "Memory" in scope.statusBar().currentMessage()
+
+    # Re-armed once memory use has dropped again
+    FakeProcess.rss = 10 * 1024 * 1024
+    scope.update_status()
+    FakeProcess.rss = 5000 * 1024 * 1024
+    scope.update_status()
+    assert len(cleared) == 2

@@ -1814,9 +1814,7 @@ class PixieScopeApp(QMainWindow):
                     f"NOTICE: Memory usage {memory_mb:.1f}MB (warning: {warning_threshold}MB, cleanup: {memory_threshold}MB)"
                 )
 
-            if memory_mb > memory_threshold:
-                self.clear_all_buffers()
-                gc.collect()
+            self._check_memory_usage(memory_mb, memory_threshold, warning_threshold)
 
             # Update live reader statistics
             if self.live_reader:
@@ -1848,6 +1846,33 @@ class PixieScopeApp(QMainWindow):
 
         except Exception as e:
             print(f"Error in update_status: {e}")
+
+    def _check_memory_usage(self, memory_mb, memory_threshold, warning_threshold):
+        """Clear the display buffers once when memory use gets too high.
+
+        The process RSS usually does not shrink right after the buffers are
+        freed, so clearing again on every status tick would wipe the data
+        every second. Clear once, tell the user, and only re-arm once memory
+        use has dropped below the warning threshold.
+        """
+        if not hasattr(self, "_memory_cleanup_armed"):
+            self._memory_cleanup_armed = True
+
+        if memory_mb < warning_threshold:
+            self._memory_cleanup_armed = True
+            return
+
+        if memory_mb > memory_threshold and self._memory_cleanup_armed:
+            self._memory_cleanup_armed = False
+            self.clear_all_buffers()
+            gc.collect()
+            message = (
+                f"Memory use {memory_mb:.0f} MB exceeded {memory_threshold} MB: "
+                "cleared trace/histogram display buffers"
+            )
+            logger.warning(message)
+            self.update_info_bar(message)
+            self.statusBar().showMessage(message)
 
     def update_mca_channel_stats(self):
         try:
