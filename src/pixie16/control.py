@@ -161,6 +161,11 @@ def boot(
     bool
         True if all modules booted, False otherwise (the error is reported
         like an SDK error, see `C_library_sdk.add_error_handler`).
+
+    Raises
+    ------
+    config.ConfigError
+        If the firmware section is missing or incomplete in the config file.
     """
     FPGAcom, FPGAsp, dsp_code, dsp_var, setting = config.load_config(section_name)
 

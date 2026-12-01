@@ -48,3 +48,26 @@ def test_get_sdk_empty_path(ini, monkeypatch, tmp_path):
 
     assert config.get_sdk() == str(sdk)
     assert os.environ["PATH"] == str(tmp_path)
+
+
+def test_load_config(ini, tmp_path):
+    section = {key: str(tmp_path / key) for key in config.FIRMWARE_KEYS}
+    ini.read_dict({"Firmware.test": section})
+
+    paths = config.load_config("test")
+
+    assert paths == [tmp_path / key for key in config.FIRMWARE_KEYS]
+
+
+def test_load_config_missing_section(ini):
+    with pytest.raises(config.ConfigError, match=r"\[Firmware.nothere\]"):
+        config.load_config("nothere")
+
+
+def test_load_config_missing_key(ini, tmp_path):
+    section = {key: str(tmp_path / key) for key in config.FIRMWARE_KEYS}
+    del section["DSPVarFile"]
+    ini.read_dict({"Firmware.test": section})
+
+    with pytest.raises(config.ConfigError, match="missing: DSPVarFile"):
+        config.load_config("test")

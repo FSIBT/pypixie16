@@ -34,7 +34,6 @@ SettingFile = <default module settings>
 import configparser
 import os
 from pathlib import Path
-import sys
 from typing import Union
 
 import appdirs
@@ -115,29 +114,51 @@ def config_get_parameters(section: str, name: str, verbose: bool = True) -> None
     return path
 
 
+class ConfigError(Exception):
+    """Raised when the config file is missing required information."""
+
+
+FIRMWARE_KEYS = [
+    "ComFPGAConfigFile",
+    "SPFPGAConfigFile",
+    "DSPCodeFile",
+    "DSPVarFile",
+    "SettingFile",
+]
+
+
 def load_config(section_name: str) -> list[Path]:
     """Load firmware, etc setting that are defined in a section of the config file.
 
     Sections are defined with 'Firmware.<sectionname>'.
+
+    Returns
+    -------
+    list[Path]
+        Paths for ComFPGAConfigFile, SPFPGAConfigFile, DSPCodeFile,
+        DSPVarFile and SettingFile (in this order).
+
+    Raises
+    ------
+    ConfigError
+        If the section or one of its keys is missing.
     """
     section = f"Firmware.{section_name}"
     if section not in config.sections():
-        print(f"Error: cannot find section {section} in the config file {inifile}")
-        sys.exit(1)
+        raise ConfigError(
+            f"cannot find section [{section}] in the config file {inifile}"
+        )
     # load new path to firmware
-    firmware_com = config_get_parameters(section, "ComFPGAConfigFile")
-    firmware_sp = config_get_parameters(section, "SPFPGAConfigFile")
-    firmware_dsp_code = config_get_parameters(section, "DSPCodeFile")
-    firmware_dsp_var = config_get_parameters(section, "DSPVarFile")
-    setting_file = config_get_parameters(section, "SettingFile")
+    paths = [config_get_parameters(section, key) for key in FIRMWARE_KEYS]
 
-    return [
-        firmware_com,
-        firmware_sp,
-        firmware_dsp_code,
-        firmware_dsp_var,
-        setting_file,
-    ]
+    missing = [key for key, path in zip(FIRMWARE_KEYS, paths) if path is None]
+    if missing:
+        raise ConfigError(
+            f"section [{section}] in the config file {inifile} is missing: "
+            + ", ".join(missing)
+        )
+
+    return paths
 
 
 def list_firmware() -> None:
