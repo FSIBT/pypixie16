@@ -28,7 +28,11 @@ dictionary. This allows to, for example, set module parameters that
 are defined as bit values to `0` and then afterwards settings
 individual bits to certain values.
 
-Alternatively, `pixie16.control.load_dsp_parameters_from_file(Path(<filename>))` provides a way to load existing settings.
+Alternatively, `pixie16.control.write_settings_from_file(Path(<filename>))` provides a way to load existing settings.
+
+To change single raw DSP values (e.g. `PeakSample`) without any checks,
+use `pixie16.control.change_raw_setting_from_dict` or, from the command
+line, `python -m pixie16.cli.change_setting` (see its `--help`).
 
 ## Example
 

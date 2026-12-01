@@ -11,8 +11,8 @@ Normally, the following steps need to be taken:
   `pixie16.control.start_list_mode_run()`
 - for list mode runs: have a for loop to check runtime and status and download and save data. Pypixie16 also provides `pixie16.control.run_list_mode()` and `pixie16.control.take_list_mode_data()` for this use case.
 - for histograms one can also use `pixie16.control.take_MCA_spectra()`
-- save settings and stats using `pixie16.control.save_dsp_parameters_as_json()` and `pixie16.control.save_stats_to_file()`
-- end the run `pixie16.contro.end_run()
+- save settings and stats using `pixie16.control.save_settings_to_json()` and `pixie16.control.save_stats_to_json()`
+- end the run `pixie16.control.end_run()`
 - finally one can also exit the system completely using `pixie16.control.exit_system()`
 
 It is worth browsing `pixie16.control` to see what other functions are provided to make this easier.
