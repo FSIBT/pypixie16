@@ -116,6 +116,17 @@ class TestReadListModeData:
             func(split_list_mode_binary_files_out_of_order)
         assert "not in the same order" in capsys.readouterr().out
 
+    @pytest.mark.parametrize(
+        "func",
+        [
+            pixie16.read.read_list_mode_data,
+            pixie16.read.read_list_mode_data_as_events,
+        ],
+    )
+    def test_buffer_size_is_deprecated(self, func, full_list_mode_binary_file):
+        with pytest.deprecated_call():
+            func(full_list_mode_binary_file, buffer_size=1000)
+
     def test_read_split_with_energy_sums_and_traces(
         self,
         split_binary_files_with_energy_sums_and_traces,

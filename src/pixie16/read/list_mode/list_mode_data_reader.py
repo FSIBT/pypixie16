@@ -20,6 +20,7 @@ from typing import Union
 import numpy as np
 import pandas as pd
 import struct
+import warnings
 
 import msgspec
 import math
@@ -624,13 +625,26 @@ _OUT_OF_ORDER_HINT = (
 )
 
 
-def read_list_mode_data(files, buffer_size=int(1e9)):
+def _warn_unused_buffer_size(buffer_size):
+    if buffer_size is not None:
+        warnings.warn(
+            "The buffer_size argument has no effect and will be removed in a "
+            "future version.",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+
+
+def read_list_mode_data(files, buffer_size=None):
     """Loads a list of binary files into a pandas DataFrame.
 
     Note: the binary files need to be ordered correctly, in case an
     event is distributed across two files.
 
+    `buffer_size` is deprecated and ignored: the files are memory mapped.
+
     """
+    _warn_unused_buffer_size(buffer_size)
     files = to_tuple(files)
     try:
         # the generator is lazy, so errors only happen while the
@@ -642,13 +656,16 @@ def read_list_mode_data(files, buffer_size=int(1e9)):
         raise
 
 
-def read_list_mode_data_as_events(files, buffer_size=int(1e9), max_size=None):
+def read_list_mode_data_as_events(files, buffer_size=None, max_size=None):
     """Returns a list of at most max_size events from files.
 
     Note: the binary files need to be ordered correctly, in case an
     event is distributed across two files.
 
+    `buffer_size` is deprecated and ignored: the files are memory mapped.
+
     """
+    _warn_unused_buffer_size(buffer_size)
     files = to_tuple(files)
     try:
         gen = events_from_files_generator(files)
