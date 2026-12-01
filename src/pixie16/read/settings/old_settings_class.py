@@ -111,6 +111,23 @@ class OldSettings(Entity):
         return settings_dict
 
 
+def _converted_filenames(settings_filename: str | Path) -> tuple[str, str]:
+    """Return the names of the .json settings and stats files for a .set file.
+
+    The settings file keeps the name with a .json suffix. For the stats
+    file, "settings" in the file name (not in the directory) is replaced
+    by "stats"; if the name does not contain "settings", "-stats" is
+    appended, so that the two files never have the same name.
+    """
+    path = Path(settings_filename)
+    stem = path.stem
+    if "settings" in stem:
+        stats_stem = stem.replace("settings", "stats")
+    else:
+        stats_stem = f"{stem}-stats"
+    return str(path.with_suffix(".json")), str(path.with_name(f"{stats_stem}.json"))
+
+
 def convert_old_settings(
     settings_filename: str | Path,
     modules: list = [0],
@@ -225,8 +242,7 @@ def convert_old_settings(
 
     new_settings_lst = []
     new_stats_lst = []
-    new_settings_filename = settings_filename[:-3] + "json"
-    new_stats_filename = new_settings_filename.replace("settings", "stats")
+    new_settings_filename, new_stats_filename = _converted_filenames(settings_filename)
 
     for module in modules:
         # Load settings and prepare to rewrite settings and stats to dictionaries

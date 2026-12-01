@@ -112,6 +112,45 @@ class TestConvertOldSettings:
             data = json.load(f)
         assert data[0]["metadata"] == metadata
 
+    @pytest.mark.parametrize(
+        "name, settings_name, stats_name",
+        [
+            ("pixie16-settings.set", "pixie16-settings.json", "pixie16-stats.json"),
+            ("run.set", "run.json", "run-stats.json"),
+        ],
+    )
+    def test_output_files(self, tmp_path, name, settings_name, stats_name):
+        set_file = tmp_path / name
+        set_file.write_bytes(SET_FILE.read_bytes())
+
+        settings_filename, stats_filename = convert_old_settings(set_file, [0, 1])
+
+        assert Path(settings_filename) == tmp_path / settings_name
+        assert Path(stats_filename) == tmp_path / stats_name
+
+        with open(settings_filename) as f:
+            settings = json.load(f)
+        with open(stats_filename) as f:
+            stats = json.load(f)
+
+        assert len(settings) == 2
+        assert settings[0]["channel"]["input"]["CFDThresh"][0] == 120
+        assert settings[0]["module"]["input"]["ModNum"] == 0
+        assert [s["module"] for s in stats] == [0, 1]
+        assert round(stats[0]["live_time"][9], 2) == 599.82
+
+    def test_settings_in_directory_name(self, tmp_path):
+        """Only the file name is used to derive the stats file name."""
+        directory = tmp_path / "settings"
+        directory.mkdir()
+        set_file = directory / "run.set"
+        set_file.write_bytes(SET_FILE.read_bytes())
+
+        settings_filename, stats_filename = convert_old_settings(set_file, [0])
+
+        assert Path(settings_filename) == directory / "run.json"
+        assert Path(stats_filename) == directory / "run-stats.json"
+
     def test_convert_twice(self, set_file):
         """A second conversion overwrites the files instead of appending."""
         convert_old_settings(set_file, [0])
