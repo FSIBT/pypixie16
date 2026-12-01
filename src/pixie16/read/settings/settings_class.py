@@ -43,6 +43,7 @@ class SettingsBase(UserDict):
         self.index = {}
         self.index_raw = {}
         self.duplicate_keys = []
+        self._duplicate_paths = {}
 
     def create_index(self, d: dict = None, level: list = None):
         """Create an index.
@@ -53,33 +54,49 @@ class SettingsBase(UserDict):
         by just using
         self.get_by_name("VetoStretch")
 
-        At the same time, we keep track of duplicate keys, so that we
-        can raise a KeyError for those.
+        At the same time, we keep track of leaf names that occur at more
+        than one place (e.g. "rev" or "version" in the metadata of every
+        firmware file), so that get_by_name/set_by_name can refuse them
+        instead of silently picking one.
+
+        Returns a dictionary mapping each leaf name to a list of all the
+        paths (lists of keys) where it occurs. The index of the object is
+        only updated when called without arguments.
         """
 
-        if d is None:
-            d = self
+        top_level = d is None
+        if top_level:
+            d = self.data
         if level is None:
             level = []
 
-        keys = {}
+        paths = {}
 
         for k, v in d.items():
             if isinstance(v, dict):
-                new_level = level.copy()
-                new_level.append(k)
-                new_keys = self.create_index(v, new_level)
-                for nk, nv in new_keys.items():
-                    if nk in self:
-                        self.duplicate_keys.append(nk)
-                    keys[nk] = nv
+                for nk, nv in self.create_index(v, [*level, k]).items():
+                    paths.setdefault(nk, []).extend(nv)
             else:
-                keys[k] = level.copy()
+                paths.setdefault(k, []).append(level.copy())
 
-        if d == self:
-            self.index = keys
+        if top_level:
+            self.index = {k: v[-1] for k, v in paths.items()}
+            self.duplicate_keys = sorted(k for k, v in paths.items() if len(v) > 1)
+            self._duplicate_paths = {k: paths[k] for k in self.duplicate_keys}
 
-        return keys
+        return paths
+
+    def _lookup_level(self, name: str) -> list:
+        """Return the path to a unique leaf name, raise KeyError otherwise."""
+        if name in self.duplicate_keys:
+            locations = ", ".join(
+                "/".join([*p, name]) for p in self._duplicate_paths[name]
+            )
+            raise KeyError(
+                f"'{name}' is ambiguous, it exists at {locations}; "
+                "access it via the full path instead"
+            )
+        return self.index[name]
 
     def transform(self, data):
         """Function that can be used to transform data.
@@ -140,10 +157,7 @@ class SettingsBase(UserDict):
         levels inside the setting dict and return the value. This only
         works if the key is unique. Otherwise, we raise an exception.
         """
-        if name in self.duplicate_keys:
-            raise KeyError
-
-        level = self.index[name]
+        level = self._lookup_level(name)
         d = self
         for l in level:
             d = d[l]
@@ -156,10 +170,7 @@ class SettingsBase(UserDict):
         levels inside the setting dict and set the correct value. This only
         works if the key is unique. Otherwise, we raise an exception.
         """
-        if name in self.duplicate_keys:
-            raise KeyError
-
-        level = self.index[name]
+        level = self._lookup_level(name)
         d = self
         for l in level:
             d = d[l]
