@@ -549,3 +549,22 @@ def test_scope_starts_without_sdk_error_handler_support(make_scope, monkeypatch)
     monkeypatch.delattr(pixie16.SDK, "add_error_handler", raising=False)
     scope = make_scope()
     assert scope._sdk_error_handler is None
+
+
+def test_display_shows_all_events_after_fast_replay(make_scope, qapp):
+    """A replay that ends before the first plot refresh must still be
+    drawn: stopping the live updates does one final refresh."""
+    scope = make_scope(channels=(9, 10))  # the channels in BIN_FILE
+    loader = load_binary_file(qapp, scope, BIN_FILE)
+    loader.rate_spin.setValue(100000)
+
+    scope.start_acquisition()
+    assert wait_until(qapp, lambda: not scope.is_acquiring, timeout=10)
+
+    histogram = scope.spectrum_tab.histogram_tab
+    plotted = 0
+    for item in histogram.plot_items.values():
+        counts = item.getData()[1]
+        if counts is not None:
+            plotted += int(sum(counts))
+    assert plotted == loader.total_events

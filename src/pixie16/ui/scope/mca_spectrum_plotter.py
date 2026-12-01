@@ -9,6 +9,7 @@ FEATURES:
 - Handles data[channel_row, :] format from PIXIE
 """
 
+import logging
 import numpy as np
 from PyQt6.QtWidgets import (
     QWidget,
@@ -24,6 +25,8 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import QTimer
 import pyqtgraph as pg
+
+logger = logging.getLogger(__name__)
 
 
 class MCASpectrumPlotter(QWidget):
@@ -298,6 +301,11 @@ class MCASpectrumPlotter(QWidget):
         if self.update_timer.isActive():
             self.update_timer.stop()
             print("MCA Plotter: Stopped live updates")
+            # show the data that arrived after the last timer tick
+            try:
+                self.update_plots()
+            except Exception as e:
+                logger.debug(f"Final plot update failed: {e}")
 
     def update_mca_histogram(self, channel, histogram_data):
         if not isinstance(histogram_data, np.ndarray):

@@ -345,6 +345,11 @@ class ContinuousSpectrumPlotter(QWidget):
         if self.update_timer.isActive():
             self.update_timer.stop()
             print("List Mode Plotter: Stopped live updates")
+            # show the events that arrived after the last timer tick
+            try:
+                self.update_display(force=True)
+            except Exception as e:
+                logger.debug(f"Final display update failed: {e}")
 
     def add_energy_event(self, channel, energy):
         if channel in self.channels:
@@ -534,9 +539,10 @@ class ContinuousSpectrumPlotter(QWidget):
         except Exception as e:
             return {"error": f"Alignment test failed: {str(e)}"}
 
-    def update_display(self):
+    def update_display(self, force: bool = False):
+        """Redraw the histograms (at most once per update_rate, unless forced)."""
         current_time = time.time()
-        if current_time - self.last_update < self.update_rate:
+        if not force and current_time - self.last_update < self.update_rate:
             return
 
         self.last_update = current_time

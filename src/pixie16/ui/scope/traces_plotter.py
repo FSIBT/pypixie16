@@ -2,6 +2,7 @@
 TracesPlotter Tab
 """
 
+import logging
 import numpy as np
 from collections import deque, defaultdict
 import time
@@ -47,6 +48,8 @@ from ...analyze import (
 from .traces_replay import TraceReplayWidget, StoredTrace
 from .coincidence_logic_tab import CoincidenceLogicTab
 from .persistence_histogram import PersistenceHistogram
+
+logger = logging.getLogger(__name__)
 
 
 class TracesPlotter(QWidget):
@@ -2832,10 +2835,19 @@ class TracesPlotter(QWidget):
             if self.coincidence_tab.update_timer.isActive():
                 self.coincidence_tab.update_timer.stop()
                 print("Traces Plotter: Stopped coincidence tab updates")
+                try:
+                    self.coincidence_tab.update_visualization()
+                except Exception as e:
+                    logger.debug(f"Final coincidence update failed: {e}")
 
         if self.update_timer.isActive():
             self.update_timer.stop()
             print("Traces Plotter: Stopped live updates")
+            # show the events that arrived after the last timer tick
+            try:
+                self.update_plots()
+            except Exception as e:
+                logger.debug(f"Final plot update failed: {e}")
 
     def set_timing_settings(self, settings):
         self.trace_delay_ns = settings.get("trace_delay_ns", {})
