@@ -194,9 +194,12 @@ class TestAPICoverage:
         events = pixie16.read.read_list_mode_data_as_events(
             [full_list_mode_binary_file]
         )
-        # Pick the first two channels present in the data
+        # Keep only the first channel present in the data
         all_channels = sorted({e.channel for e in events})
-        keep = all_channels[:2]
+        keep = all_channels[:1]
 
         by_channel = pixie16.read.sort_events_by_channel(events, channel_list=keep)
-        assert set(by_channel.keys()) == set(all_channels)  # current impl keeps all
+        assert len(all_channels) > 1
+        assert set(by_channel.keys()) == set(keep)
+        for ch in keep:
+            assert len(by_channel[ch]) == sum(1 for e in events if e.channel == ch)

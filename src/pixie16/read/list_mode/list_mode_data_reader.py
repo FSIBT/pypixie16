@@ -678,9 +678,7 @@ def sort_events_by_channel(events, channel_list=None):
 
     for e in events:
         ch = e.channel
-        if channel_list is not None and ch in channel_list:
-            out[ch].append(e)
-        else:
+        if channel_list is None or ch in channel_list:
             out[ch].append(e)
 
     return out
