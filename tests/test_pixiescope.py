@@ -16,7 +16,6 @@ import pytest  # noqa: E402
 pytest.importorskip("PyQt6")
 pytest.importorskip("pyqtgraph")
 
-from PyQt6.QtCore import QThread  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from pixie16.ui.scope import app as app_module  # noqa: E402
@@ -388,3 +387,60 @@ def test_memory_guard_clears_once_and_tells_the_user(scope, monkeypatch):
     FakeProcess.rss = 5000 * 1024 * 1024
     scope.update_status()
     assert len(cleared) == 2
+
+
+# --------------------------------------------------------------------------
+# shutdown
+# --------------------------------------------------------------------------
+
+
+def assert_fully_stopped(scope):
+    assert scope.is_acquiring is False
+    for name in ("data_timer", "acquisition_timer", "status_timer", "_apply_timer"):
+        timer = getattr(scope, name, None)
+        assert timer is None or not timer.isActive(), name
+    assert scope.pixie_hw.hw_manager.state.is_running is False
+    loader = scope.binary_loader
+    for thread in (loader.replay_thread, loader.loading_thread):
+        assert thread is None or not thread.isRunning()
+
+
+def test_shutdown_signal_stops_mca_acquisition(scope, qapp):
+    scope.mode_combo.setCurrentText("MCA Mode")
+    scope.start_acquisition()
+    assert scope.is_acquiring
+    assert scope.acquisition_timer.isActive()
+    assert scope.pixie_hw.hw_manager.state.is_running
+
+    # what SIGINT/SIGTERM do
+    scope.shutdown_requested.emit()
+    process_events(qapp)
+
+    assert_fully_stopped(scope)
+
+
+def test_close_stops_running_replay(scope, qapp):
+    loader = load_binary_file(qapp, scope, BIN_FILE_LARGE)
+    loader.rate_spin.setValue(10)
+    scope.start_acquisition()
+    assert loader.replay_thread.isRunning()
+
+    scope.close()
+
+    assert_fully_stopped(scope)
+
+
+def test_close_waits_for_loading_thread(scope, qapp, monkeypatch):
+    from pixie16.ui.scope import binary_loader as loader_module
+
+    def slow_reader(files):
+        time.sleep(0.3)
+        return []
+
+    monkeypatch.setattr(loader_module, "read_list_mode_data_as_events", slow_reader)
+    scope.binary_loader._start_background_loading(BIN_FILE)
+    assert scope.binary_loader.loading_thread.isRunning()
+
+    scope.close()
+
+    assert_fully_stopped(scope)

@@ -777,8 +777,8 @@ class PixieScopeApp(QMainWindow):
             print(f"Error processing list mode event: {e}")
 
     def stop_acquisition(self):
-        if self.shutdown_in_progress:
-            return
+        # Note: this must also work during shutdown (closeEvent relies on it);
+        # the UI updates below are skipped while shutting down.
 
         # Prevent race conditions from rapid button clicking
         if not self.is_acquiring:
@@ -1937,38 +1937,53 @@ class PixieScopeApp(QMainWindow):
         except Exception as e:
             print(f"Error updating List Mode channel stats: {e}")
 
+    def _stop_all_timers_and_threads(self):
+        """Stop acquisition, every app timer and the replay/loading threads.
+
+        Safe to call more than once. A QThread that is destroyed while it is
+        still running aborts the process, so the threads are joined here.
+        """
+        if self.is_acquiring:
+            print("  Stopping acquisition...")
+            self.stop_acquisition()
+
+        self.live_event_bridge.stop()
+
+        for name in ("data_timer", "acquisition_timer", "_apply_timer", "status_timer"):
+            timer = getattr(self, name, None)
+            if timer is not None:
+                timer.stop()
+                setattr(self, name, None)
+        self._pending_params = []
+
+        if hasattr(self, "binary_loader") and self.binary_loader:
+            self.binary_loader.shutdown()
+
+        # Make sure no hardware run is left going
+        if hasattr(self, "pixie_hw") and self.pixie_hw:
+            try:
+                self.pixie_hw.stop_current_run()
+            except Exception as e:
+                print(f"    Error stopping hardware run: {e}")
+
     def closeEvent(self, event):
         try:
             print("Shutting down Complete PIXIE-16 Scope...")
+            self.shutdown_in_progress = True
 
             # Close any secondary/child windows (detached plots, dialogs, etc.)
             for child in self.findChildren(QWidget):
                 if child.isWindow() and child is not self:
                     child.close()
 
-            # Stop acquisition first
-            if self.is_acquiring:
-                print("  Stopping acquisition...")
-                self.stop_acquisition()
-                time.sleep(0.5)
+            # Stop acquisition, timers and worker threads first
+            print("  Stopping acquisition, timers and threads...")
+            self._stop_all_timers_and_threads()
 
             # Stop auto-save service
             print("  Stopping auto-save service...")
             if hasattr(self, "auto_save_service") and self.auto_save_service:
                 self.auto_save_service.stop_service()
-
-            # Stop all timers
-            print("  Stopping timers...")
-            if hasattr(self, "_apply_timer") and self._apply_timer:
-                self._apply_timer.stop()
-                self._apply_timer.deleteLater()
-                self._apply_timer = None
-                self._pending_params = []
-
-            if hasattr(self, "status_timer") and self.status_timer:
-                self.status_timer.stop()
-                self.status_timer.deleteLater()
-                self.status_timer = None
 
             # Clear all buffers before cleanup
             print("  Clearing data buffers...")

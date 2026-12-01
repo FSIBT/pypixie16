@@ -587,6 +587,18 @@ class BinaryFileLoader(QWidget):
             return True
         return False
 
+    def shutdown(self, timeout_ms=5000):
+        """Stop the replay and wait for the loading thread (app is closing)."""
+        if self.replay_thread and self.replay_thread.isRunning():
+            self.replay_thread.stop()
+        if self.loading_thread and self.loading_thread.isRunning():
+            # Parsing cannot be interrupted; give it a moment, then kill it
+            # rather than let Qt abort when the running QThread is destroyed.
+            if not self.loading_thread.wait(timeout_ms):
+                print("WARNING: Loading thread did not finish, terminating")
+                self.loading_thread.terminate()
+                self.loading_thread.wait(1000)
+
     def update_progress(self, current, total):
         self.progress_bar.setValue(current)
 
