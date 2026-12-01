@@ -300,6 +300,10 @@ class DynamicPixieHardwareManager:
     # change_setting_from_dict reads CSRA, flips the right bit, and writes it back.
     BIT_PARAMETERS = {"Gain", "GoodChannel", "CaptureTrace", "Polarity"}
 
+    # CHANNEL_CSRA bit holding the signal polarity (set = positive), see
+    # control._change_bit_parameter
+    POLARITY_CSRA_BIT = 5
+
     # UI-only parameters that have no direct SDK equivalent.
     # These are display/debug values and must NOT be sent to the hardware.
     UI_ONLY_PARAMETERS = {"ENERGY_L", "ENERGY_G"}
@@ -789,21 +793,8 @@ class DynamicPixieHardwareManager:
                 "MultiplicityMaskL": "MultiplicityMaskL",
                 "MultiplicityMaskH": "MultiplicityMaskH",
                 "BLcut": "BLCUT",
-                "ChanCSRa": "CHAN_CSRA",
+                "ChanCSRa": "CHANNEL_CSRA",
             }
-
-            # Handle polarity from ChanCSRa bit field
-            if "ChanCSRa" in channel_inputs:
-                csra_values = channel_inputs["ChanCSRa"]
-                for channel in range(16):
-                    if isinstance(csra_values, list) and len(csra_values) > channel:
-                        csra = csra_values[channel]
-                        # Bit 0 of ChanCSRa controls polarity (0=positive, 1=negative)
-                        polarity_bit = csra & 1
-                        polarity_text = "negative" if polarity_bit else "positive"
-                        self.state.current_parameters[0][channel]["Polarity"] = (
-                            polarity_text
-                        )
 
             # Initialize parameters for module 0
             if 0 not in self.state.current_parameters:
@@ -813,6 +804,21 @@ class DynamicPixieHardwareManager:
                 if channel not in self.state.current_parameters[0]:
                     self.state.current_parameters[0][channel] = {}
 
+            # Handle polarity from the ChanCSRa bit field. This must match the
+            # write path (control._change_bit_parameter): bit 5 set means a
+            # positive signal, cleared means negative.
+            if "ChanCSRa" in channel_inputs:
+                csra_values = channel_inputs["ChanCSRa"]
+                for channel in range(16):
+                    if isinstance(csra_values, list) and len(csra_values) > channel:
+                        csra = int(csra_values[channel])
+                        polarity_bit = (csra >> self.POLARITY_CSRA_BIT) & 1
+                        polarity_text = "positive" if polarity_bit else "negative"
+                        self.state.current_parameters[0][channel]["Polarity"] = (
+                            polarity_text
+                        )
+
+            for channel in range(16):
                 # Load parameters from dictionary
                 for pixie_param, internal_param in param_mapping.items():
                     if pixie_param in channel_inputs:

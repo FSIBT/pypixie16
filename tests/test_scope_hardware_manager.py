@@ -60,6 +60,40 @@ def test_mode_settings_skip_parameters_not_cached_for_every_channel(manager):
     assert settings["TRACE_LENGTH"] == [2.0, 2.0]
 
 
+def _unmocked_change_bit_parameter():
+    """control._change_bit_parameter as written, even when pixie16 mocks control.
+
+    Without the XIA SDK, pixie16/__init__.py replaces every function in
+    pixie16.control with a Mock, so load a private copy of the module.
+    """
+    import importlib.util
+
+    import pixie16
+
+    path = pixie16.control.__file__
+    spec = importlib.util.spec_from_file_location("pixie16._control_unmocked", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module._change_bit_parameter
+
+
+@pytest.mark.parametrize("polarity", ["positive", "negative"])
+@pytest.mark.parametrize("other_bits", [0, 0xFFFFFFFF & ~(1 << 5), 1, 4])
+def test_polarity_round_trip_through_chan_csra(manager, polarity, other_bits):
+    """Reading ChanCSRa must decode the polarity bit that the write path sets."""
+    change_bit = _unmocked_change_bit_parameter()
+    bits = [bool(other_bits & (1 << (31 - i))) for i in range(32)]
+    bits = change_bit("Polarity", polarity, bits)
+    csra = sum(1 << (31 - i) for i, bit in enumerate(bits) if bit)
+
+    settings = {"channel": {"input": {"ChanCSRa": [csra] * 16}}}
+    assert manager.read_from_dictionary(settings)
+
+    for ch in range(16):
+        assert manager.get_parameter("Polarity", 0, ch) == polarity
+        assert manager.get_parameter("CHANNEL_CSRA", 0, ch) == csra
+
+
 def test_mode_settings_use_manager_module(manager):
     manager.module = 1
     manager.state.current_parameters[1] = {0: {"TRIGGER_THRESHOLD": 42}}
