@@ -228,3 +228,26 @@ class TestAPICoverage:
         assert set(by_channel.keys()) == set(keep)
         for ch in keep:
             assert len(by_channel[ch]) == sum(1 for e in events if e.channel == ch)
+
+
+class TestEmptyFiles:
+    @pytest.fixture
+    def empty_file(self, tmp_path):
+        filename = tmp_path / "empty.bin"
+        filename.write_bytes(b"")
+        return filename
+
+    def test_empty_files_are_skipped(
+        self, empty_file, split_list_mode_binary_files, full_list_mode_binary_file
+    ):
+        files = list(split_list_mode_binary_files)
+        files = [empty_file, *files[:2], empty_file, *files[2:], empty_file]
+        assert_frame_equal(
+            pixie16.read.read_list_mode_data(files),
+            pixie16.read.read_list_mode_data(full_list_mode_binary_file),
+        )
+
+    def test_only_empty_files(self, empty_file):
+        assert len(pixie16.read.read_list_mode_data([empty_file, empty_file])) == 0
+        assert pixie16.read.read_list_mode_data_as_events(empty_file) == []
+        assert pixie16.read.data_rate_from_file(empty_file) == {}

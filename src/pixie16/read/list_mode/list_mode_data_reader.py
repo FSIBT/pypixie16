@@ -281,6 +281,8 @@ class FileReader:
         self.done = False  # have we reached the end of the last file?
 
     def open_files(self):
+        # empty files contain no events and cannot be memory mapped, so skip them
+        self.files = tuple(f for f in self.files if Path(f).stat().st_size > 0)
         for f in self.files:
             self.mmap.append(np.memmap(f, dtype=np.uint32, mode="r"))
             self.file_size.append(len(self.mmap[-1]))
