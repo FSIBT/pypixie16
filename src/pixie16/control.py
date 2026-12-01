@@ -544,8 +544,11 @@ def run_list_mode(filename: str | None = None, runtime: int = 5) -> None:
     number += 1
 
     if number > 999:
-        print("list-mode-data: filenumber too large. Use a new filename....existing!")
-        sys.exit()
+        print(
+            "[red]Error[/] list-mode-data: filenumber too large."
+            " Use a new filename. Not taking data!"
+        )
+        return
 
     filename = f"{filename}{number:03d}.bin"
 
@@ -836,9 +839,6 @@ def read_dummy_settings(modules) -> CrateSettings:
        A dictonary of setting data
     """
     data_path = files("pixie16") / "data"
-    if data_path is None:
-        print("[red]Error[/] Cannot load default pixie settings. Re-run pip install?")
-        sys.exit(5)
     with data_path.joinpath("default.json").open("r") as f:
         data = json.load(f)
     return CrateSettings([Settings.from_dict(x) for x in data])

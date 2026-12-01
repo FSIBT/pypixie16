@@ -242,3 +242,27 @@ def test_take_list_mode_data_progress(real_control, monkeypatch):
     # progress is set to the elapsed time, not advanced by it
     assert all("advance" not in u for u in updates)
     assert [u["completed"] for u in updates] == [2.0, 4.0, 3.5]
+
+
+def test_run_list_mode_too_many_files_does_not_exit(
+    real_control, monkeypatch, tmp_path
+):
+    import datetime
+
+    monkeypatch.setattr(
+        real_control.config, "config_get_parameters", lambda *a, **k: tmp_path
+    )
+    day = tmp_path / datetime.datetime.today().strftime("%Y-%m-%d")
+    day.mkdir()
+    (day / f"{day.name}-pixie16-data999.bin").write_bytes(b"")
+
+    real_control.run_list_mode(runtime=0)  # must not raise SystemExit
+
+    real_control.SDK.start_list_mode_run.assert_not_called()
+    assert len(list(day.iterdir())) == 1
+
+
+def test_read_dummy_settings(real_control):
+    settings = real_control.read_dummy_settings([0])
+    assert len(settings) >= 1
+    assert settings[0].get_by_name("PeakSample") is not None
