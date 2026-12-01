@@ -11,6 +11,7 @@ from ..read.list_mode.list_mode_data_reader import (
     StreamReader,
     ListModeDataReader,
     Event,
+    CorruptDataError,
     EmptyError,
     LeftoverBytesError,
 )
@@ -120,6 +121,11 @@ class LiveDataReader:
                     events_since_last_update = 0
                     last_stats_update = current_time
 
+            except CorruptDataError as e:
+                # the stream cannot be resynchronised, so stop processing
+                print(f"Corrupt data in stream, stopping live processing: {e}")
+                self.is_running = False
+                break
             except Exception as e:
                 print(f"Error in processing loop: {e}")
                 break

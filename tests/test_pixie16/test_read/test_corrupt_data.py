@@ -77,3 +77,23 @@ def test_corrupt_data_error_is_key_and_value_error(tmp_path, capsys):
     assert "not in the same order" in capsys.readouterr().out
     # readable message, not the repr() that KeyError would show
     assert str(excinfo.value).startswith("Corrupt event header")
+
+
+def test_live_data_reader_stops_on_corrupt_data(capsys):
+    """The live reader must not spin forever on a corrupt stream."""
+    from pixie16.live.live_data_reader import LiveDataReader
+
+    live = LiveDataReader(initial_buffer_size=100)
+    events = []
+    live.add_event_callback(events.append)
+    live.add_data(header_words(0, 4))
+    live.start_processing()
+    live.processing_thread.join(timeout=5)
+
+    try:
+        assert not live.processing_thread.is_alive()
+        assert not live.is_running
+        assert events == []
+        assert "Corrupt data in stream" in capsys.readouterr().out
+    finally:
+        live.stop_processing()
