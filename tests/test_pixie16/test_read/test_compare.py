@@ -63,6 +63,29 @@ class TestCompareModuleSetting:
         assert "settings_file.json" in out
         assert "not read from a file" in out
 
+    def test_module_difference_is_printed(self, setting_a, data, capsys):
+        data["module"]["input"]["CoincWait"] += 1
+        setting_b = Settings.from_dict(data)
+
+        assert compare_module_setting(setting_a, setting_b, quiet=True) is True
+        compare_module_setting(setting_a, setting_b)
+        assert "/module/input/CoincWait" in capsys.readouterr().out
+
+    def test_channel_filter(self, setting_a, data, capsys):
+        data["channel"]["input"]["BLcut"][1] += 1
+        data["channel"]["input"]["BLcut"][12] += 1
+        setting_b = Settings.from_dict(data)
+
+        compare_module_setting(setting_a, setting_b, channels=[1])
+        out = capsys.readouterr().out
+        assert "/channel/input/BLcut[1]" in out
+        assert "/channel/input/BLcut[12]" not in out
+
+        compare_module_setting(setting_a, setting_b)
+        out = capsys.readouterr().out
+        assert "/channel/input/BLcut[1]" in out
+        assert "/channel/input/BLcut[12]" in out
+
     def test_key_only_on_one_side(self, setting_a, data, capsys):
         b = copy.deepcopy(data)
         del b["module"]["input"]["CoincWait"]
@@ -70,6 +93,11 @@ class TestCompareModuleSetting:
         setting_b = Settings.from_dict(b)
 
         assert compare_module_setting(setting_a, setting_b, quiet=True) is True
+        compare_module_setting(setting_a, setting_b)
+        out = capsys.readouterr().out
+        assert "/module/input/CoincWait" in out
+        assert "/module/input/NewParameter" in out
+        assert "<missing>" in out
 
     def test_raw(self, setting_a, data):
         setting_b = Settings.from_dict(data)

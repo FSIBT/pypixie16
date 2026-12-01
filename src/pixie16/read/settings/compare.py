@@ -1,4 +1,5 @@
 import itertools
+import re
 
 import numpy as np
 from rich import print
@@ -74,6 +75,17 @@ def _compare_values(valueA, valueB, key_string):
     return [[key_string, valueA, valueB]]
 
 
+_CHANNEL_KEY = re.compile(r"^/channel/.*?\[(\d+)\]")
+
+
+def _show_key(key, channels):
+    """Channel settings are only shown for the selected channels, all others always."""
+    match = _CHANNEL_KEY.match(key)
+    if match is None:
+        return True
+    return int(match.group(1)) in channels
+
+
 def _name(setting):
     filename = getattr(setting, "filename", None)
     return filename.name if filename is not None else "(not read from a file)"
@@ -117,13 +129,8 @@ def compare_module_setting(A, B, quiet=False, channels=None, raw=False):
         if output:
             keylen = max(len(k[0]) for k in output)
             print(f"{'settting':<{keylen}} {'a':>10} {'b':>10}")
-            for key, val_a, val_b in output:
-                skip = True
-                for c in channels:
-                    if f"[{c}]" in key:
-                        skip = False
-                        break
-                if not skip:
+            for key, val_a, val_b in sorted(output, key=lambda x: x[0]):
+                if _show_key(key, channels):
                     print(f"{key:<{keylen}} {val_a!s:>10} {val_b!s:>10}")
         else:
             print("Settings are identical")
