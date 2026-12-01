@@ -1,95 +1,92 @@
 # PyPixie16
 
-[![Docs](https://readthedocs.org/projects/pypixie16/badge/?version=latest&style=plastic)](https://readthedocs.org/projects/pypixie16)
-[![PyPI version](https://badge.fury.io/py/pypixie16.svg)](https://badge.fury.io/py/pypixie16)
+[![Tests](https://github.com/FSIBT/pypixie16/actions/workflows/tests.yml/badge.svg)](https://github.com/FSIBT/pypixie16/actions/workflows/tests.yml)
+[![Docs](https://readthedocs.org/projects/pypixie16/badge/?version=latest&style=plastic)](https://pypixie16.readthedocs.io/en/latest/)
+[![PyPI version](https://img.shields.io/pypi/v/pypixie16)](https://pypi.org/project/pypixie16/)
+[![Python versions](https://img.shields.io/pypi/pyversions/pypixie16)](https://pypi.org/project/pypixie16/)
+[![License: BSD](https://img.shields.io/badge/license-BSD-blue)](https://github.com/FSIBT/pypixie16/blob/main/LICENSE.txt)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit&logoColor=white)](https://github.com/pre-commit/pre-commit)
-[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 
+Control, read, and analyze data from [XIA](https://www.xia.com/)'s
+Pixie-16 digital pulse processors with Python.
 
-This module can be used to control, read, and analyze data from
-Pixie16 modules from XIA [https://www.xia.com/DGF_Pixie-16.html] using python. To achieve this we provide
-cytpes interface to the C-libraries provided by XIA. These libraries
-need to be downloaded and installed from XIA-website for these python
-modules to run.
+pypixie16 provides a ctypes interface to XIA's C library, higher-level
+functions to change settings and take data, fast readers for list-mode
+and settings files, analysis helpers, and Qt programs to look at the
+data.
 
-We use a config.ini file to let the python file know where those
-libraries can be found. If this file doesn't exist, the program will
-prompt you with instructions on how to create one.
+## pixie16-scope
 
-# Licence and Copyright
+The easiest way to get started is `pixie16-scope`, a live oscilloscope
+and spectrum viewer. It boots a module and shows traces, energy
+spectra, the trigger and energy filters, and the coincidence logic as
+the data comes in. You can tune the channel parameters while you watch
+their effect, and replay recorded list-mode files without any hardware
+(`pixie16-scope --dummy`).
 
-See Licence.txt and Copyright.txt for more information.
+![pixie16-scope showing raw traces](https://raw.githubusercontent.com/FSIBT/pypixie16/main/docs/source/images/scope-raw-traces.png)
 
-# Installation
+See the [pixie16-scope documentation](https://pypixie16.readthedocs.io/en/latest/pixie16-scope.html)
+for more.
 
-You can install the package using
+## Installation
 
-   pip install pypixie16
+```
+pip install pypixie16
+```
 
-or after you cloned the repository and are inside the repo,
+To control a module, you also need XIA's Pixie-16 SDK and firmware.
+pypixie16 finds them through a `config.ini` file; if it doesn't exist,
+the program tells you where to create it and what it should contain.
+Without the SDK, pypixie16 runs in mock mode, which is enough to read
+and analyze data files.
 
-   pip install .
+## Programs
 
-or
+- `pixie16-scope`: live traces, spectra and parameter tuning
+- `pixie16-binary-browser`: browse list-mode data files
+- `pixie16-parameter-scan`: scan one or two parameters and compare MCA spectra
+- `pixie16-coincidence`: visualize coincidence settings
+- `pixie16-convert-settings`: convert old `.set` settings files to `.json`
+- `pixie16-change-setting`: read or change single DSP settings
 
-   pip install -e .
+## Documentation
 
-If you want to run tests, you should specify
+The documentation is hosted on [Read the Docs](https://pypixie16.readthedocs.io/).
 
-   pip install .[test]
+## Known issues
 
-If you want to build the documentation
+We use revision F of the 500 MHz Pixie-16, and the code has only been
+tested with this module. It can probably be adapted for other modules
+easily, or might even work as is, but there is no guarantee.
 
-   pip install .[docs]
+We also always use certain settings for some parameters, and these
+might influence some of the analysis code (e.g. FastFilterRange).
 
-# Documentation
+## Development
 
-Documentation is hosted on Read The Docs: https://readthedocs.org/projects/pypixie16/
+```
+git clone https://github.com/FSIBT/pypixie16.git
+cd pypixie16
+pip install -e ".[test]"
+python -m pytest
+```
 
-# Known issues
+Tests that need a Pixie-16 crate are skipped unless you run
+`python -m pytest --hardware`. We use [ruff](https://docs.astral.sh/ruff/)
+for linting and formatting; run `pip install pre-commit` and
+`pre-commit install` to check every commit. See the
+[contributing guide](https://pypixie16.readthedocs.io/en/latest/contributing.html)
+for more. Pull requests are welcome.
 
-We use revision F of the 500 MHz Pixie16 and the code has only been
-tested for this module. It probably can be easily adapted for other
-modules or even might work, but there is no garantee.
+## License and copyright
 
-We also always use certain settings for some parameters and these
-might also influence some of the analysis code (e.g. FastFilterRange).
+See [LICENSE.txt](LICENSE.txt) and [COPYRIGHT.txt](COPYRIGHT.txt).
 
-# Tests
+## Other libraries to control the Pixie-16 (non-Python)
 
-We should have a lot more of them ;)
-
-Use
-
-   python -m pytest
-
-to run tests.
-
-# Contribution
-
-Pull requests are welcome.
-
-We use black to format the code. Once you cloned the repo, please run
-
-   pip install pre-commit
-
-and
-
-   pre-commit install
-
-# Other libraries to control the pixie16 (non-python)
-
-## Experimental Low Energy Nuclear Science Group at University of Tennessee
-
-https://github.com/pixie16
-
-## Fork of pixie16
-
-https://github.com/spaulaus/paass-lc
-
-## Peking University
-
-https://github.com/pkuNucExp/PKUXIADAQ
-
-
-
+- Experimental Low Energy Nuclear Science Group at the University of
+  Tennessee: https://github.com/pixie16
+- Fork of the above: https://github.com/spaulaus/paass-lc
+- Peking University: https://github.com/pkuNucExp/PKUXIADAQ
