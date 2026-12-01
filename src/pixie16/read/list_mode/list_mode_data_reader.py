@@ -238,6 +238,9 @@ class FileReader:
         for f in self.files:
             self.mmap.append(np.memmap(f, dtype=np.uint32, mode="r"))
             self.file_size.append(len(self.mmap[-1]))
+        if not self.mmap:
+            # nothing to read
+            self.done = True
 
     def close_files(self):
         self.file_size = []
@@ -565,8 +568,10 @@ def timestamps_sizes_and_channel_from_files_generator(files):
 def data_rate_from_file(files):
     """
     Calculate the data rate in MB/s from a list of binary files.
-    Returns a dictionary with the data rate for each second in the data set.
+    Returns a dictionary with the data rate for each second in the data set
+    (an empty dictionary if there are no events).
     """
+    files = to_tuple(files)
     timestamps = []
     bits = []
 
@@ -575,7 +580,7 @@ def data_rate_from_file(files):
         bits.append(word * 32)  # word size is 32 bits
 
     if not timestamps:
-        return 0
+        return {}
 
     data = {}
     for t, b in zip(timestamps, bits):
@@ -594,6 +599,7 @@ def data_rate_per_channel_from_file(files):
     Calculate the data rate in MB/s per channel from a list of binary files.
     Returns a nested dictionary {channel: {second: MB/s}}.
     """
+    files = to_tuple(files)
     data = defaultdict(lambda: defaultdict(int))
 
     for channel, timestamp, word in timestamps_sizes_and_channel_from_files_generator(
