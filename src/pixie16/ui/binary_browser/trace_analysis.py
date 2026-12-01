@@ -206,9 +206,7 @@ class FastTrigger(QWidget):
             # Store raw-rate for plotting and FPGA-rate for energy.
             self._fast_filter_loss = (2 * L + G - 1) * 5  # raw samples
             self.triggers = result["trigger_indices"]
-            self.triggers_fpga = [
-                (idx + self._fast_filter_loss) // 5 for idx in self.triggers
-            ]
+            self.triggers_fpga = result["trigger_indices_fpga"]
             baseline_stats = result["baseline_stats"]
 
             # plots traces (raw-rate signal, 2 ns per sample)

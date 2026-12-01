@@ -169,6 +169,72 @@ class TestCalculateFilter:
         assert abs(rise - rise0) <= 5 * 2**filter_range
 
 
+def make_exp_pulses(baseline, M=2000, start=1000, amplitude=500, decay_ns=500):
+    """Synthetic raw traces (2 ns samples) with an exponential pulse at `start`."""
+    n = np.arange(M)
+    pulse = np.where(
+        n >= start, amplitude * np.exp(-(n - start) * 2 / decay_ns), 0
+    ).round()
+    return np.array([baseline + pulse, baseline + 2 * pulse]).astype(np.int64)
+
+
+class TestComputeFastTriggerValidation:
+    L, G = 10, 5  # FPGA cycles
+    start = 1000  # pulse start in 2 ns samples = FPGA cycle 200
+
+    def run(self, traces, **kwargs):
+        return pixie16.analyze.compute_fast_trigger_validation(
+            traces, L=self.L, G=self.G, threshold=100, **kwargs
+        )
+
+    def test_trigger_indices_fpga(self):
+        result = self.run(make_exp_pulses(100))
+        assert result["validation_passed"]
+        loss = (2 * self.L + self.G - 1) * 5
+        for raw, fpga in zip(result["trigger_indices"], result["trigger_indices_fpga"]):
+            assert np.array_equal(fpga, (raw + loss) // 5)
+            # trigger within a few FPGA cycles of the pulse start
+            assert self.start // 5 <= fpga[0] <= self.start // 5 + 3
+
+    def test_baseline_index_before_pulse(self):
+        """baseline_index is in FPGA cycles and ends before the pulse."""
+        result = self.run(make_exp_pulses(100))
+        baseline_index = result["baseline_stats"]["baseline_index"]
+        assert self.start // 5 - 5 <= baseline_index < self.start // 5
+        traces_fpga = pixie16.analyze.convert_trace_to_FPGA(make_exp_pulses(100))
+        # the baseline window only contains baseline
+        assert np.all(traces_fpga[:, :baseline_index] == 5 * 100)
+
+    def test_no_trigger_fallback(self):
+        """Without a trigger, the first 20% of the trace (in FPGA cycles) is used."""
+        traces = make_exp_pulses(100, amplitude=0)
+        result = self.run(traces)
+        assert all(len(t) == 0 for t in result["trigger_indices"])
+        assert result["baseline_stats"]["baseline_index"] == int(2000 // 5 * 0.2)
+
+    def test_energy_independent_of_baseline(self):
+        """Energies must not change when a constant baseline is added."""
+        energies = []
+        for baseline in [0, 100]:
+            traces = make_exp_pulses(baseline)
+            fast = self.run(traces)
+            energy = pixie16.analyze.compute_energy_filter(
+                pixie16.analyze.convert_trace_to_FPGA(traces),
+                R=1,
+                L=20,
+                G=10,
+                P=25,
+                decay_ns=500,
+                trigger_indices=fast["trigger_indices_fpga"],
+                baseline_index=fast["baseline_stats"]["baseline_index"],
+            )
+            energies.append(energy["energy_values"])
+        assert np.all(energies[0] > 0)
+        assert energies[1] == pytest.approx(energies[0])
+        # second pulse has twice the amplitude
+        assert energies[0][1] == pytest.approx(2 * energies[0][0], rel=1e-3)
+
+
 class TestConvertTraceToFPGA:
     def test_group_of_1D(self):
         N = 100

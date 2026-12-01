@@ -474,7 +474,9 @@ def compute_fast_trigger_validation(
     threshold : int
         Trigger threshold value
     baseline_index : int, optional
-        Index for baseline calculation
+        Number of FPGA cycles (10 ns) at the start of the trace to use for
+        the baseline calculation. If None, it is calculated from the
+        first trigger (20 ns before the earliest trigger in all traces).
 
     Returns
     -------
@@ -482,7 +484,14 @@ def compute_fast_trigger_validation(
         fast_triggers : np.ndarray — filter output at 2 ns rate (repeat-expanded)
         trigger_indices : list[np.ndarray] — threshold-crossing indices in
             the 2 ns filter output (shorter than input by (2L+G-1)*5 samples)
-        baseline_stats : dict — noise estimates
+        trigger_indices_fpga : list[np.ndarray] — the same triggers as
+            FPGA cycles (10 ns) of the input trace, i.e. indices into
+            ``convert_trace_to_FPGA(traces)``
+        baseline_stats : dict — noise estimates. ``baseline_index`` is in
+            FPGA cycles of the input trace (to be used with FPGA traces,
+            e.g. in compute_energy_filter), while ``first_trigger_offset``
+            (the range used for the noise estimate) is in 2 ns samples of
+            the filter output.
         validation_passed : bool
     """
 
@@ -494,6 +503,7 @@ def compute_fast_trigger_validation(
         return {
             "fast_triggers": None,
             "trigger_indices": None,
+            "trigger_indices_fpga": None,
             "baseline_stats": None,
             "validation_passed": False,
         }
@@ -503,23 +513,34 @@ def compute_fast_trigger_validation(
     # Calculate fast triggers using existing function
     fast_triggers = calculate_filter(traces, L=L_us, G=G_us)
 
-    # Get trigger indices
+    # Get trigger indices (2 ns samples of the filter output)
     trigger_indices = get_fast_trigger_index(fast_triggers, threshold)
 
-    # Calculate noise level (matching trace_analysis.py logic exactly)
+    # The filter output at index i is calculated from the FPGA cycles
+    # up to (i // 5 + 2L + G - 1) of the input trace, so we convert the
+    # trigger indices to FPGA cycles of the input trace
+    filter_loss = (2 * int(round(L)) + int(round(G)) - 1) * 5  # in 2 ns samples
+    trigger_indices_fpga = [(t + filter_loss) // 5 for t in trigger_indices]
+
+    # Calculate noise level up to 20 ns (10 samples) before the first trigger
     try:
-        first_trigger_offset = int(
-            min(t[0] for t in trigger_indices if len(t) > 0) - 10
-        )
-    except (ValueError, IndexError):
+        first_trigger = min(int(t[0]) for t in trigger_indices if len(t) > 0)
+    except ValueError:
         print(
             "[orange3]WARNING[/] No trigger found, using the first 20% of the trace to estimate baseline",
             flush=True,
         )
-        first_trigger_offset = int(length * 0.2)
+        # in 2 ns samples of the filter output
+        first_trigger_offset = int(fast_triggers.shape[1] * 0.2)
+        # in FPGA cycles of the input trace
+        default_baseline_index = int(length // 5 * 0.2)
+    else:
+        first_trigger_offset = first_trigger - 10
+        # 20 ns (2 FPGA cycles) before the trigger, in FPGA cycles of the input
+        default_baseline_index = (first_trigger + filter_loss) // 5 - 2
 
     if baseline_index is None:
-        baseline_index = first_trigger_offset
+        baseline_index = default_baseline_index
 
     baseline_stats = {}
     if first_trigger_offset > 0:
@@ -547,6 +568,7 @@ def compute_fast_trigger_validation(
     return {
         "fast_triggers": fast_triggers,
         "trigger_indices": trigger_indices,
+        "trigger_indices_fpga": trigger_indices_fpga,
         "baseline_stats": baseline_stats,
         "validation_passed": validation_passed,
     }
