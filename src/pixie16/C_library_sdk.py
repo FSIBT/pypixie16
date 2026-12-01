@@ -181,7 +181,10 @@ def load_library() -> bool:
     """
     global SDK
     try:
-        SDK = ctypes.cdll.LoadLibrary(config.get_sdk())
+        sdk_path = config.get_sdk()
+        if sdk_path is None:
+            raise OSError("no SDK library configured")
+        SDK = ctypes.cdll.LoadLibrary(sdk_path)
 
         for func in [
             SDK.Pixie16ComputeRealTime,

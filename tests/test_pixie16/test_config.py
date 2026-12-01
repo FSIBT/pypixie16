@@ -1,0 +1,50 @@
+"""Tests for pixie16.config (no config file or hardware needed)."""
+
+import configparser
+import os
+from unittest import mock
+
+import pytest
+
+from pixie16 import config
+
+
+@pytest.fixture
+def ini(monkeypatch):
+    parser = configparser.ConfigParser()
+    monkeypatch.setattr(config, "config", parser)
+    monkeypatch.setattr(config, "_dll_directories", {})
+    return parser
+
+
+def test_get_sdk_not_configured(ini, capsys):
+    assert config.get_sdk() is None
+
+
+def test_get_sdk_prepends_path_with_pathsep(ini, monkeypatch, tmp_path):
+    sdk = tmp_path / "lib" / "libPixieSDK.so"
+    ini.read_dict({"Libraries": {"sdk": str(sdk)}})
+    monkeypatch.setenv("PATH", f"/usr/bin{os.pathsep}/bin")
+    add_dll_directory = mock.Mock()
+    monkeypatch.setattr(os, "add_dll_directory", add_dll_directory, raising=False)
+
+    assert config.get_sdk() == str(sdk)
+    # second call must not add the directory again
+    assert config.get_sdk() == str(sdk)
+
+    assert os.environ["PATH"].split(os.pathsep) == [
+        str(sdk.parent),
+        "/usr/bin",
+        "/bin",
+    ]
+    add_dll_directory.assert_called_once_with(str(sdk.parent))
+
+
+def test_get_sdk_empty_path(ini, monkeypatch, tmp_path):
+    sdk = tmp_path / "libPixieSDK.so"
+    ini.read_dict({"Libraries": {"sdk": f'"{sdk}"'}})
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.delattr(os, "add_dll_directory", raising=False)
+
+    assert config.get_sdk() == str(sdk)
+    assert os.environ["PATH"] == str(tmp_path)

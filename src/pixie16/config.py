@@ -158,14 +158,35 @@ def list_firmware() -> None:
     )
 
 
-def get_sdk():
-    sdk = config_get_parameters("Libraries", "sdk")
+# handles returned by os.add_dll_directory; the directory stays in the DLL
+# search path as long as the handle is not closed
+_dll_directories = {}
 
-    # make sure the library directory in the path, so that we can find
+
+def get_sdk() -> str | None:
+    """Return the path to XIA's SDK library from the config file.
+
+    Also makes sure that libraries the SDK depends on can be found in
+    the same directory. Returns None if no SDK is configured.
+    """
+    sdk = config_get_parameters("Libraries", "sdk")
+    if sdk is None:
+        return None
+
+    # make sure the library directory is in the path, so that we can find
     # dependencies, otherwise we get a "[WinError 126] The specified
     # module could not be found" error
-    if sdk:
-        os.environ["PATH"] = str(sdk.parent) + ";" + os.environ["PATH"]
+    directory = str(sdk.parent)
+    path = os.environ.get("PATH", "")
+    if directory not in path.split(os.pathsep):
+        os.environ["PATH"] = directory + os.pathsep + path if path else directory
+
+    # on Windows PATH is not used to find DLL dependencies (Python >= 3.8)
+    if hasattr(os, "add_dll_directory") and directory not in _dll_directories:
+        try:
+            _dll_directories[directory] = os.add_dll_directory(directory)
+        except OSError:
+            pass  # directory does not exist, loading the library will fail
 
     return str(sdk)
 
