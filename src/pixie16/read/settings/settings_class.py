@@ -128,7 +128,8 @@ class SettingsBase(UserDict):
         """Creates a Settings object from a file."""
         setting = cls()
         setting.data_raw = copy.deepcopy(data)
-        setting.data = setting.transform(data)
+        # transform works in place, so don't modify the caller's dict
+        setting.data = setting.transform(copy.deepcopy(data))
         setting.create_index()
         return setting
 
