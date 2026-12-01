@@ -155,3 +155,22 @@ def test_apply_while_running_restarts_acquisition(scope, qapp):
     assert scope.stop_btn.isEnabled()
     scope.stop_acquisition()
     assert scope.is_acquiring is False
+
+
+# --------------------------------------------------------------------------
+# binary replay
+# --------------------------------------------------------------------------
+
+
+def test_loading_thread_keeps_qthread_finished_signal():
+    from pixie16.ui.scope.binary_loader import BinaryLoadingThread
+
+    # Redefining QThread.finished with a different signature hides the
+    # built-in signal that Qt emits when the thread ends.
+    assert "finished" not in BinaryLoadingThread.__dict__
+
+
+def test_binary_file_loads_in_background(scope, qapp):
+    loader = load_binary_file(qapp, scope)
+    assert loader.total_events > 0
+    assert loader.loading_thread.isFinished()

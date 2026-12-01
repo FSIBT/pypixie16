@@ -147,7 +147,7 @@ class BinaryReplayThread(QThread):
 
 class BinaryLoadingThread(QThread):
     progress = pyqtSignal(str)
-    finished = pyqtSignal(list, str)  # events, filename
+    loading_finished = pyqtSignal(list, str)  # events, filename
     failed = pyqtSignal(str)
 
     def __init__(self, filename):
@@ -165,7 +165,7 @@ class BinaryLoadingThread(QThread):
             events = list(read_list_mode_data_as_events([self.filename]))
             events.sort(key=lambda x: x.timestamp)
             self.progress.emit(f"Loaded {len(events)} events")
-            self.finished.emit(events, self.filename)
+            self.loading_finished.emit(events, self.filename)
 
         except Exception as e:
             self.failed.emit(f"Loading failed: {str(e)}")
@@ -406,7 +406,7 @@ class BinaryFileLoader(QWidget):
         # Create and start loading thread
         self.loading_thread = BinaryLoadingThread(filename)
         self.loading_thread.progress.connect(self._on_loading_progress)
-        self.loading_thread.finished.connect(self._on_loading_finished)
+        self.loading_thread.loading_finished.connect(self._on_loading_finished)
         self.loading_thread.failed.connect(self._on_loading_failed)
         self.loading_thread.start()
 
