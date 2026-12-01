@@ -315,12 +315,12 @@ def convert_old_settings(
         sort_keys=True,
         cls=NumpyEncoder,
     )
-    with open(new_settings_filename, "a") as f:
+    with open(new_settings_filename, "w") as f:
         f.write(new_settings_json + "\n")
 
     # Write new stats .json file
     new_stats_json = json.dumps(new_stats_lst)
-    with open(new_stats_filename, "a") as f:
+    with open(new_stats_filename, "w") as f:
         f.write(new_stats_json + "\n")
 
     return new_settings_filename, new_stats_filename

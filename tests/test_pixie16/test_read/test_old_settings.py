@@ -111,3 +111,13 @@ class TestConvertOldSettings:
         with open(settings_filename) as f:
             data = json.load(f)
         assert data[0]["metadata"] == metadata
+
+    def test_convert_twice(self, set_file):
+        """A second conversion overwrites the files instead of appending."""
+        convert_old_settings(set_file, [0])
+        settings_filename, stats_filename = convert_old_settings(set_file, [0])
+
+        with open(settings_filename) as f:
+            assert len(json.load(f)) == 1
+        with open(stats_filename) as f:
+            assert len(json.load(f)) == 1
