@@ -189,9 +189,11 @@ def calculate_CFD(
     t : np.ndarray, optional
         Time axis for traces. If None, creates linear time axis in nanoseconds.
     CFD_threshold : float, optional
-        CFD threshold for zero-crossing detection.
+        CFD threshold for zero-crossing detection. If None (default), any
+        value above 0 passes.
     FF_threshold : float, optional
-        Fast filter threshold for event validation.
+        Fast filter threshold for event validation. If None (default), any
+        value above 0 passes.
     Lf : float, default=0.02
         Fast filter integration time in microseconds.
     Gf : float, default=0.02
@@ -227,6 +229,12 @@ def calculate_CFD(
     This implementation follows the PIXIE-16 manual section 3.3.8.2 (page 47).
     The algorithm is optimized for the 500 MHz ADC version.
     """
+
+    # no threshold given: accept any value above 0
+    if CFD_threshold is None:
+        CFD_threshold = np.nextafter(0, 1)
+    if FF_threshold is None:
+        FF_threshold = np.nextafter(0, 1)
 
     traces = traces.astype(np.int64)
     NR_traces, length = traces.shape

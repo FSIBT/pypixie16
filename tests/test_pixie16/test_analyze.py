@@ -108,6 +108,15 @@ class TestCalculateCFD:
         assert cfdtime1 is not None
         assert IDXerr1 == IDXerr2 == []
 
+    def test_default_thresholds(self):
+        """The default (None) thresholds must not raise."""
+        traces = make_step_traces(N=2)
+        CFD, cfdtime, FF, IDXerr = pixie16.analyze.calculate_CFD(traces, Lf=0.1, Gf=0.1)
+        assert CFD.shape[0] == 2
+        assert len(cfdtime) == 2
+        assert all(t is not None for t in cfdtime)
+        assert IDXerr == []
+
 
 class TestConvertTraceToFPGA:
     def test_group_of_1D(self):
