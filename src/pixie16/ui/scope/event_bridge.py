@@ -10,6 +10,8 @@ events are dropped (and counted) instead of letting the queue grow
 without bound.
 """
 
+from __future__ import annotations
+
 import logging
 import threading
 from collections import deque
