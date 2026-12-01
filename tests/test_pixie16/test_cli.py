@@ -89,3 +89,45 @@ def test_create_variable_list(monkeypatch, tmp_path):
         "ModCSRA": [1, 2],
         "HostIO": [3, 16],
     }
+
+
+def _entry_points():
+    import tomllib
+    from pathlib import Path
+
+    pyproject = Path(__file__).parents[2] / "pyproject.toml"
+    scripts = tomllib.loads(pyproject.read_text())["project"]["scripts"]
+    # pixie16-daq is a GUI without a --help option
+    return {k: v for k, v in scripts.items() if k != "pixie16-daq"}
+
+
+@pytest.mark.parametrize("name", sorted(_entry_points()))
+def test_entry_point_help(name):
+    import os
+    import subprocess
+    import sys
+
+    module, function = _entry_points()[name].split(":")
+    code = f"from {module} import {function}; {function}()"
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    result = subprocess.run(
+        [sys.executable, "-c", code, "--help"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env=env,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Usage:" in result.stdout
+    assert name in result.stdout
+
+
+@pytest.mark.parametrize("module", ["change_setting", "live_coincidence"])
+def test_new_cli_help(module, capsys):
+    import importlib
+
+    main = importlib.import_module(f"pixie16.cli.{module}").main
+    with pytest.raises(SystemExit) as e:
+        main(["--help"])
+    assert e.value.code in (None, 0)
+    assert "Usage:" in capsys.readouterr().out
