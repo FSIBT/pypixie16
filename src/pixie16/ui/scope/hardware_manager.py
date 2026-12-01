@@ -39,6 +39,8 @@ class HardwareState:
 
 
 class DynamicPixieHardwareManager:
+    CHANNELS_PER_MODULE = 16
+
     def __init__(self, physical_slot: int = 2, dummy_mode: bool = False):
         self.physical_slot = physical_slot
         self.dummy_mode = dummy_mode
@@ -195,6 +197,15 @@ class DynamicPixieHardwareManager:
     def update_parameter(
         self, param_name: str, value: any, module: int = 0, channel: int = 0
     ) -> bool:
+        # Same basic checks as update_parameters; reject before touching the
+        # cache or the hardware
+        if not 0 <= channel < self.CHANNELS_PER_MODULE:
+            logger.warning(f"Invalid channel {channel} for {param_name}, skipping")
+            return False
+        if not self._is_valid_parameter(param_name, value):
+            logger.warning(f"Invalid parameter {param_name}={value}, skipping")
+            return False
+
         with self.parameter_lock:
             try:
                 if module not in self.state.current_parameters:
@@ -228,6 +239,9 @@ class DynamicPixieHardwareManager:
     def update_parameters(
         self, params: dict[str, any], module: int = 0, channel: int = 0
     ) -> bool:
+        if not 0 <= channel < self.CHANNELS_PER_MODULE:
+            logger.warning(f"Invalid channel {channel}, skipping")
+            return False
         with self.parameter_lock:
             validated_params = {}
             for name, value in params.items():

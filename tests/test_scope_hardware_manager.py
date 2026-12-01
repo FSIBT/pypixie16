@@ -34,6 +34,29 @@ def test_start_mode_known_mode_applies_settings(manager):
     assert manager.state.current_mode == "traces"
 
 
+@pytest.mark.parametrize(
+    "name, value, channel",
+    [
+        ("TRIGGER_THRESHOLD", 100000, 0),
+        ("TRIGGER_THRESHOLD", 0, 0),
+        ("TRIGGER_RISETIME", -0.5, 0),
+        ("GoodChannel", "yes", 0),
+        ("TRIGGER_THRESHOLD", 1000, 16),
+        ("TRIGGER_THRESHOLD", 1000, -1),
+    ],
+)
+def test_update_parameter_rejects_invalid_values(manager, name, value, channel):
+    before = manager.get_all_parameters(0, 0)
+    assert manager.update_parameter(name, value, 0, channel) is False
+    assert manager.get_all_parameters(0, 0) == before
+    assert 16 not in manager.state.current_parameters[0]
+
+
+def test_update_parameter_accepts_valid_value(manager):
+    assert manager.update_parameter("TRIGGER_THRESHOLD", 1500, 0, 3) is True
+    assert manager.get_parameter("TRIGGER_THRESHOLD", 0, 3) == 1500
+
+
 def test_mode_settings_are_per_channel(manager):
     """Each channel keeps its own tuning when a run is started.
 
