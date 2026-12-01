@@ -24,6 +24,9 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
   in us instead of raw FPGA values
 
 ### Added
+- Documentation: user guide for pixie16-scope with screenshots, pages for
+  pixie16-convert-settings and pixie16-change-setting; README with CI,
+  Python version, license and ruff badges
 - `pixie16-convert-settings` command to convert old `.set` files to `.json`
 - pixie16-scope: headless tests; hardware integration tests rewritten
   against the real API (`pytest --hardware`, slot from `PIXIE16_TEST_SLOT`)
@@ -61,6 +64,7 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 - Function `timestamps_and_sizes_from_files_generator` for efficient event scanning
 
 ### Changed
+- CI: the documentation build fails on Sphinx warnings
 - `boot_module`, `init_system`, `load_dsp_parameters_from_file`,
   `save_dsp_parameters_as_json`, `control.boot` and `init_and_boot`
   return success as a bool instead of exiting or returning None
@@ -84,6 +88,9 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 - Tasks: improved queue management and status reporting frequency
 
 ### Fixed
+- pixie16-scope: plots were not updated with the last events when a run
+  or replay ended (a short replay showed nothing), and tabs opened after
+  a run ended stayed empty
 - `pixie16-parameter-scan --help` and `--list-parameters` crashed on
   Windows (Python < 3.15) when the output was piped (non-ASCII `μs`)
 - pixie16-scope: Start overwrote every channel with channel 0's
