@@ -568,3 +568,22 @@ def test_display_shows_all_events_after_fast_replay(make_scope, qapp):
         if counts is not None:
             plotted += int(sum(counts))
     assert plotted == loader.total_events
+
+
+def test_tab_switch_after_replay_draws_traces(make_scope, qapp):
+    """After acquisition ends no timer runs, so switching to a tab must
+    draw it once instead of leaving the cleared plot empty."""
+    scope = make_scope(channels=(9,))  # split-all.bin: channel 9 with traces
+    loader = load_binary_file(qapp, scope, os.path.join(BIN_DIR, "split-all.bin"))
+    loader.rate_spin.setValue(100000)
+    scope.start_acquisition()
+    assert wait_until(qapp, lambda: not scope.is_acquiring, timeout=10)
+
+    plotter = scope.spectrum_tab
+    tabs = plotter.tab_widget
+    names = [tabs.tabText(i) for i in range(tabs.count())]
+    tabs.setCurrentIndex(names.index("Raw Traces"))
+    process_events(qapp, 0.1)
+
+    x, y = plotter.raw_curves[9].getData()
+    assert y is not None and len(y) > 0

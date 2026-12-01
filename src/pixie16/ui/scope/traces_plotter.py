@@ -597,6 +597,18 @@ class TracesPlotter(QWidget):
             self.request_right_panel_swap.emit(None)
             print("TracesPlotter: Requested default controls")
 
+        # Without acquisition or replay no timer redraws the plots that were
+        # cleared above, so draw the selected tab once from the buffered data
+        if not self.live_updates_active:
+            try:
+                if tab_name == "Coincidence Logic":
+                    if hasattr(current_tab, "update_visualization"):
+                        current_tab.update_visualization()
+                else:
+                    self.update_plots()
+            except Exception as e:
+                logger.debug(f"Redraw after tab change failed: {e}")
+
     def create_hardware_validation_tab(self):
         tab = QWidget()
         layout = QVBoxLayout(tab)
