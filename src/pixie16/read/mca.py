@@ -1,3 +1,8 @@
+"""Read MCA (histogram) data files written by the Pixie-16."""
+
+import numpy as np
+
+
 def read_mca_mode_data(filename):
     """Read MCA data files: 32k 32bit words for 16 channels"""
 
