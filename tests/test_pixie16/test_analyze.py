@@ -118,6 +118,38 @@ class TestCalculateCFD:
         assert IDXerr == []
 
 
+class TestCalculateFilter:
+    def test_step_response(self):
+        """A step of height h gives a plateau of 5*h (5 samples per FPGA cycle)."""
+        traces = make_step_traces(N=2, M=500, start=200, baseline=100, height=10)
+        out = pixie16.analyze.calculate_filter(traces, L=0.1, G=0.05)
+        L, G = 10, 5
+        # output is shorter by (2L+G-1) FPGA cycles, at 2 ns per sample
+        assert out.shape == (2, 500 - (2 * L + G - 1) * 5)
+        # baseline region: 0
+        assert np.all(out[:, :75] == 0)
+        # maximum: full step in the trailing sum and none in the leading sum
+        assert out.max() == pytest.approx(5 * 10)
+
+    def test_1D(self):
+        traces = make_step_traces(N=1)
+        out2 = pixie16.analyze.calculate_filter(traces, L=0.1, G=0.05)
+        out1 = pixie16.analyze.calculate_filter(traces[0], L=0.1, G=0.05)
+        assert np.array_equal(out1, out2[0])
+
+    @pytest.mark.parametrize("L", [0.29, 0.57, 0.07])
+    def test_rounding(self, L):
+        """L in us is rounded (not truncated) to FPGA cycles."""
+        traces = make_step_traces(N=1, M=1000)
+        out = pixie16.analyze.calculate_filter(traces, L=L, G=0.02)
+        Lc = round(L * 100)
+        assert out.shape[1] == 1000 - (2 * Lc + 2 - 1) * 5
+
+    def test_too_short(self):
+        with pytest.raises(AssertionError):
+            pixie16.analyze.calculate_filter(make_step_traces(N=1), L=0.001)
+
+
 class TestConvertTraceToFPGA:
     def test_group_of_1D(self):
         N = 100

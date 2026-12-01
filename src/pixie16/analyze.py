@@ -403,15 +403,14 @@ def calculate_filter(traces, L=0.02, G=0.02, filter_range=0):
     # convert microseconds to FPGA clock cycles:
     # dimensional analysis: Xmicrosec x 1000ns/1microsecond x 1FPGAclockcycle/10ns
     # Note 2ns/datapoint, if microsec--> datapoints: L*=500, G*=500
-    L *= 100
-    G *= 100
+    # L,G must be integers such that they can be used in setting
+    # lengths. Round instead of truncating, since e.g. 0.29*100 is
+    # 28.999... in floating point.
+    L = int(round(L * 100))
+    G = int(round(G * 100))
 
     # Ensure a length of integration: L,G>0
     assert L > 0 and G > 0
-
-    # L,G must be integers
-    # such that they can be used in setting lengths, and divided by
-    L, G = int(L), int(G)
 
     # Ensure traces are in appropriate configuration for FPGA cycles too
     filter_range = int(filter_range)
