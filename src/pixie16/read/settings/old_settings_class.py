@@ -238,7 +238,7 @@ def convert_old_settings(
         }
         new_stats_dict = {"module": module}
         if metadata_filename:
-            if not metadata_filename.endswith(".json"):
+            if Path(metadata_filename).suffix != ".json":
                 print("[ERROR] Settings file with metadata must be a .json file.")
                 print("Not writing metadata to settings file.")
             else:

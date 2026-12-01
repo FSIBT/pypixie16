@@ -17,6 +17,7 @@ import pytest
 from pixie16.read.settings.old_settings_class import (
     NumpyEncoder,
     OldSettings,
+    convert_old_settings,
 )
 
 SET_FILE = (
@@ -95,3 +96,18 @@ class TestNumpyEncoder:
     def test_unknown_type(self):
         with pytest.raises(TypeError):
             json.dumps(object(), cls=NumpyEncoder)
+
+
+class TestConvertOldSettings:
+    def test_metadata_filename_as_path(self, set_file, tmp_path):
+        metadata = {"hardware_revision": "F", "serial-num": 1234}
+        metadata_file = tmp_path / "metadata.json"
+        metadata_file.write_text(json.dumps([{"metadata": metadata}]))
+
+        settings_filename, _ = convert_old_settings(
+            set_file, [0], metadata_filename=metadata_file
+        )
+
+        with open(settings_filename) as f:
+            data = json.load(f)
+        assert data[0]["metadata"] == metadata
