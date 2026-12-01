@@ -150,6 +150,12 @@ class AutoSaveBufferService(QObject):
             self.data_sources[source_name] = data_source
             logger.info(f"Registered data source: {source_name}")
 
+    def clear_data_sources(self):
+        """Forget all registered data sources (e.g. before a mode switch)."""
+        with QMutexLocker(self.mutex):
+            self.data_sources.clear()
+            self.buffer_stats.clear()
+
     def auto_save_all_buffers(self):
         if not self.is_active:
             return

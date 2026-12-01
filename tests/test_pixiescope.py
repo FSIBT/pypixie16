@@ -174,3 +174,21 @@ def test_binary_file_loads_in_background(scope, qapp):
     loader = load_binary_file(qapp, scope)
     assert loader.total_events > 0
     assert loader.loading_thread.isFinished()
+
+
+# --------------------------------------------------------------------------
+# auto-save
+# --------------------------------------------------------------------------
+
+
+def test_auto_save_follows_mode_switch(scope):
+    sources = scope.auto_save_service.data_sources
+    assert sources["traces"] is scope.spectrum_tab
+
+    scope.mode_combo.setCurrentText("MCA Mode")
+    assert set(sources) == {"mca_spectrum"}
+    assert sources["mca_spectrum"] is scope.spectrum_tab
+
+    scope.mode_combo.setCurrentText("List Mode")
+    assert "mca_spectrum" not in sources
+    assert sources["traces"] is scope.spectrum_tab

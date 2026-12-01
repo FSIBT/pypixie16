@@ -506,6 +506,8 @@ class PixieScopeApp(QMainWindow):
                 )
 
         self.left_layout.addWidget(self.spectrum_tab)
+        if hasattr(self, "auto_save_service"):
+            self.register_data_sources()
         self.info_bar.setText(f"Mode changed: {old_mode} → {self.current_mode}")
 
     def handle_traces_parameter_change(self, param_name, value, module, channel):
@@ -1248,7 +1250,13 @@ class PixieScopeApp(QMainWindow):
             self.update_info_bar(f"Auto-saved {count} {data_type} items")
 
     def register_data_sources(self):
+        """Point the auto-save service at the current mode's plotter.
+
+        Called at startup and after every mode switch; sources from the
+        previous plotter (which has been deleted) are dropped first.
+        """
         try:
+            self.auto_save_service.clear_data_sources()
             # Register the currently active spectrum tab
             if hasattr(self, "spectrum_tab") and self.spectrum_tab:
                 if hasattr(self.spectrum_tab, "mca_data"):
