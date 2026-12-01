@@ -121,7 +121,8 @@ def advindexing_roll(A: np.ndarray, r: np.ndarray) -> np.ndarray:
             raise TypeError("Wrong type. Need numpy arrays")
 
     rows, column_indices = np.ogrid[: A.shape[0], : A.shape[1]]
-    r[r < 0] += A.shape[1]
+    # don't modify the array that was passed in
+    r = np.where(r < 0, r + A.shape[1], r)
     column_indices = column_indices - r[:, np.newaxis]
 
     return A[rows, column_indices]
