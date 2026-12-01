@@ -7,10 +7,10 @@ Usage:
 
 from docopt import docopt
 
-commands = docopt(__doc__)
 
+def main(argv: list[str] | None = None):
+    commands = docopt(__doc__, argv=argv)
 
-def main():
     from pathlib import Path
     import sys
 

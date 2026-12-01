@@ -53,3 +53,18 @@ def test_scope_defaults(monkeypatch):
     app_class.assert_called_once_with(
         dummy_mode=False, physical_slot=2, channels=list(range(16))
     )
+
+
+def test_binary_browser_import_does_not_parse_argv(monkeypatch, capsys):
+    import importlib
+    import sys
+
+    monkeypatch.setattr(sys, "argv", ["pytest", "--unknown-option"])
+    import pixie16.cli.binary_browser as binary_browser
+
+    importlib.reload(binary_browser)  # must not raise SystemExit
+
+    with pytest.raises(SystemExit) as e:
+        binary_browser.main(["does-not-exist.bin"])
+    assert e.value.code == 1
+    assert "Cannot find file" in capsys.readouterr().out
