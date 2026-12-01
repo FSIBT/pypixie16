@@ -20,6 +20,8 @@ import pytest
 
 import pixie16.read
 
+pytest.importorskip("pytest_benchmark")
+
 BENCHMARK_FILE = (
     Path(__file__).parent.parent.parent
     / "files"
