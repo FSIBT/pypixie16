@@ -29,10 +29,11 @@ import math
 def unpack_header(data):
     """Extract header fields from 16 bytes using bitwise operations.
 
-    Format: b1u14u5u4u4u4u32u3u13u16b1u15u16
+    Format: ``b1u14u5u4u4u4u32u3u13u16b1u15u16``
+
     Fields: pileup, Event Length, Header Length, crate, slot, channel,
-            EVTTIME_LO, CFD trigger source bits, CFD Fractional Time,
-            EVTTIME_HI, trace_flag, Trace Length, energy
+    EVTTIME_LO, CFD trigger source bits, CFD Fractional Time,
+    EVTTIME_HI, trace_flag, Trace Length, energy
 
     Note: Works on little-endian data bytes directly from mmap.
     """
@@ -458,11 +459,15 @@ class ListModeDataReader:
         # Read header (4 32-bit words = 16 bytes) and extract fields using bitwise operations
         header_data = self.reader.read(4)
         h = unpack_header(header_data)
-        check_header(h)
 
         header_length = h["Header Length"]
         extra_header_length = header_length - 4
         event_length = h["Event Length"]
+
+        # Cheap test on the hot path; check_header raises the detailed
+        # error. Odd or too long headers are caught by unpack_extra_header.
+        if header_length < 4 or event_length < header_length:
+            check_header(h)
 
         # Read additional header fields if present
         if extra_header_length > 0:
