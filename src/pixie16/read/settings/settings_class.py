@@ -18,7 +18,7 @@ from .field_classes import (
     OffsetVoltageField,
     TraceDelayField,
 )
-from .old_settings_class import convert_old_settings
+from .old_settings_class import read_old_settings
 
 
 def load_settings(file, module=0):
@@ -91,26 +91,34 @@ class SettingsBase(UserDict):
         """
         return data
 
+    # which entry of `read_old_settings` holds the data for this class
+    # when reading an old binary .set file: 0 = settings, 1 = stats
+    _set_file_entry = 0
+
     @classmethod
     def from_file(cls, file: Path | str, module: int = 0):
-        """Creates a Settings object from a file."""
+        """Creates a Settings object from a .json or an old binary .set file.
+
+        A .set file is converted in memory, no .json file is written
+        (use `convert_old_settings` for that).
+        """
 
         if isinstance(file, str):
             file = Path(file)
 
-        if file.suffix != ".json":
-            if file.suffix == ".set":
-                print("[INFO]: Converting settings file from .set to .json")
-                file = convert_old_settings(file, [0])
-            else:
-                print("[ERROR]: Unkonwn file type for setting file (should be .json)")
-            return
+        if file.suffix == ".json":
+            with file.open("r") as fp:
+                data = json.load(fp)[module]
+        elif file.suffix == ".set":
+            data = read_old_settings(file, [module])[cls._set_file_entry][0]
+        else:
+            raise ValueError(
+                f"Unknown file type for settings file {file} (should be .json or .set)"
+            )
 
-        with file.open("r") as fp:
-            data = json.load(fp)
         setting = cls()
-        setting.data_raw = copy.deepcopy(data[module])
-        setting.data = setting.transform(data[module])
+        setting.data_raw = copy.deepcopy(data)
+        setting.data = setting.transform(data)
         setting.create_index()
         setting.filename = file
         return setting
@@ -190,6 +198,8 @@ class Settings(SettingsBase):
 
 
 class Stats(SettingsBase):
+    _set_file_entry = 1
+
     def to_pandas(self):
         df = pd.DataFrame(self.data)
         df["channel"] = list(range(16))

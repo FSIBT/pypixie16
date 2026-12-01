@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from pixie16.read.settings.settings_class import Settings, Stats
 from pixie16.read.settings.old_settings_class import (
     NumpyEncoder,
     OldSettings,
@@ -160,3 +161,38 @@ class TestConvertOldSettings:
             assert len(json.load(f)) == 1
         with open(stats_filename) as f:
             assert len(json.load(f)) == 1
+
+
+class TestSettingsFromSetFile:
+    @pytest.mark.parametrize("module", [0, 1])
+    def test_matches_converted_json(self, set_file, module):
+        settings_json, _ = convert_old_settings(set_file, [0, 1])
+        expected = Settings.from_file(settings_json, module)
+
+        setting = Settings.from_file(set_file, module)
+
+        assert isinstance(setting, Settings)
+        assert setting.data == expected.data
+        assert setting.data_raw == expected.data_raw
+        assert setting.filename == set_file
+
+    def test_modules(self, set_file):
+        m0 = Settings.from_file(set_file, 0)
+        m1 = Settings.from_file(set_file, 1)
+        assert m0["channel"]["input"]["CFDThresh"][0] == 120
+        assert m0.data_raw != m1.data_raw
+
+    def test_does_not_write_files(self, set_file):
+        Settings.from_file(set_file)
+        Settings.from_file(str(set_file), 1)
+        assert list(set_file.parent.iterdir()) == [set_file]
+
+    def test_stats(self, set_file):
+        stats = Stats.from_file(set_file, 0)
+        assert isinstance(stats, Stats)
+        assert round(stats["live_time"][9], 2) == 599.82
+        assert stats["module"] == 0
+
+    def test_unknown_suffix(self, tmp_path):
+        with pytest.raises(ValueError, match="Unknown file type"):
+            Settings.from_file(tmp_path / "settings.txt")

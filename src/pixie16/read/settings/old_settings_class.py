@@ -128,17 +128,21 @@ def _converted_filenames(settings_filename: str | Path) -> tuple[str, str]:
     return str(path.with_suffix(".json")), str(path.with_name(f"{stats_stem}.json"))
 
 
-def convert_old_settings(
+def read_old_settings(
     settings_filename: str | Path,
     modules: list = [0],
     metadata_filename: str | Path | None = None,
-):
-    """Convert an old .set file to a .json file.
+) -> tuple[list, list]:
+    """Read an old .set file into the format of the .json settings and stats files.
+
+    Returns a tuple (settings, stats), each a list with one dictionary
+    per requested module, containing only json types (exactly what
+    `convert_old_settings` writes to disk).
 
     .set files do not include the metadata (mostly hardware) information included
     in the .json settings file. If one provides a path (via the optional
     metadata_filename argument) to a new .json settings file that already has
-    metadata, the metadata will be added to the .json converted from the .set file."""
+    metadata, the metadata will be added to the settings."""
 
     channel_input_params = [
         "BLcut",
@@ -230,19 +234,8 @@ def convert_old_settings(
         "ChanEventsB",
     ]
 
-    settings_filename = str(settings_filename)
-    # Make sure filename extension is .set
-    if not settings_filename.endswith(".set"):
-        if settings_filename.endswith(".json"):
-            print("[INFO] Settings file is already a json.")
-        else:
-            print("[ERROR] Settings file is neither a .set nor a .json.")
-        print("Not converting settings.")
-        return
-
     new_settings_lst = []
     new_stats_lst = []
-    new_settings_filename, new_stats_filename = _converted_filenames(settings_filename)
 
     for module in modules:
         # Load settings and prepare to rewrite settings and stats to dictionaries
@@ -322,6 +315,37 @@ def convert_old_settings(
             new_stats_dict_ordered[key] = new_stats_dict[key]
         # Add module stats dictionary to a list of stats dictionaries
         new_stats_lst.append(new_stats_dict_ordered)
+
+    # make sure we only have json types (e.g. lists instead of tuples)
+    new_settings_lst = json.loads(json.dumps(new_settings_lst, cls=NumpyEncoder))
+    new_stats_lst = json.loads(json.dumps(new_stats_lst, cls=NumpyEncoder))
+    return new_settings_lst, new_stats_lst
+
+
+def convert_old_settings(
+    settings_filename: str | Path,
+    modules: list = [0],
+    metadata_filename: str | Path | None = None,
+):
+    """Convert an old .set file to a .json file.
+
+    Writes a settings and a stats .json file next to the .set file and
+    returns their names. See `read_old_settings` for details."""
+
+    settings_filename = str(settings_filename)
+    # Make sure filename extension is .set
+    if not settings_filename.endswith(".set"):
+        if settings_filename.endswith(".json"):
+            print("[INFO] Settings file is already a json.")
+        else:
+            print("[ERROR] Settings file is neither a .set nor a .json.")
+        print("Not converting settings.")
+        return
+
+    new_settings_filename, new_stats_filename = _converted_filenames(settings_filename)
+    new_settings_lst, new_stats_lst = read_old_settings(
+        settings_filename, modules, metadata_filename
+    )
 
     # Write new settings .json file
     new_settings_json = json.dumps(
