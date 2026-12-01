@@ -104,6 +104,7 @@ __all__ = [
     "boot_module",
     "check_external_FIFO_status",
     "check_run_status",
+    "copy_DSP_parameters",
     "end_run",
     "exit_system",
     "init_system",
