@@ -1,5 +1,5 @@
 import numpy as np
-from matplotlib import cm
+import matplotlib
 from rich import print
 
 from PyQt6.QtWidgets import (
@@ -64,7 +64,7 @@ class FastTrigger(QWidget):
         self.data_FPGA = np.zeros(self.N)[:, np.newaxis]
         self.fast_trigger = np.zeros(self.N)[:, np.newaxis]
         # get N colors for plotting
-        self.colors = cm.get_cmap("jet")(np.linspace(0, 1, self.N))
+        self.colors = matplotlib.colormaps["jet"](np.linspace(0, 1, self.N))
         self.triggers = np.zeros(self.N)
         self.triggers_fpga = np.zeros(self.N)
         self._fast_filter_loss = 0
