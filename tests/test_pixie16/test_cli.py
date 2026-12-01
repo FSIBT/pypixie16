@@ -68,3 +68,24 @@ def test_binary_browser_import_does_not_parse_argv(monkeypatch, capsys):
         binary_browser.main(["does-not-exist.bin"])
     assert e.value.code == 1
     assert "Cannot find file" in capsys.readouterr().out
+
+
+def test_create_variable_list(monkeypatch, tmp_path):
+    import sys
+
+    monkeypatch.setattr(sys, "argv", ["pytest", "--unknown-option"])
+    from pixie16 import create_variable_list  # must not parse sys.argv
+
+    var_file = tmp_path / "dsp.var"
+    var_file.write_text("0x0004a000 ModNum\n0x0004a001 ModCSRA\n0x0004a003 HostIO\n")
+    monkeypatch.chdir(tmp_path)
+
+    create_variable_list.main([str(var_file)])
+
+    namespace = {}
+    exec((tmp_path / "variables.py").read_text(), namespace)
+    assert namespace["settings"] == {
+        "ModNum": [0, 1],
+        "ModCSRA": [1, 2],
+        "HostIO": [3, 16],
+    }
