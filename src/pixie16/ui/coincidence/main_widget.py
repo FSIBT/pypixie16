@@ -185,7 +185,10 @@ class CoincidencePlot(QHBoxLayout):
                 )
 
                 self.validation[i, left:right] = 1
-            self.delayed_FT[i, self.position[i] + self.validation_delay[i]] = 1
+            # the delayed trigger can be outside of the plotted range
+            delayed = self.position[i] + self.validation_delay[i]
+            if delayed < self.maximum:
+                self.delayed_FT[i, delayed] = 1
 
         # print the fast trigger and the delayed and stretch version
         self.plot_area.plot_titles()
