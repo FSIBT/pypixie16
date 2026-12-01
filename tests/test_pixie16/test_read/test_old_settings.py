@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from pixie16.read.settings.field_classes import calc_offset_voltage
 from pixie16.read.settings.settings_class import Settings, Stats
 from pixie16.read.settings.old_settings_class import (
     NumpyEncoder,
@@ -196,3 +197,19 @@ class TestSettingsFromSetFile:
     def test_unknown_suffix(self, tmp_path):
         with pytest.raises(ValueError, match="Unknown file type"):
             Settings.from_file(tmp_path / "settings.txt")
+
+
+class TestOffsetVoltage:
+    @pytest.mark.parametrize(
+        "dac, voltage", [(0, -1.5), (16384, -0.75), (32768, 0.0), (49152, 0.75)]
+    )
+    def test_sdk_convention(self, dac, voltage):
+        """XIA SDK: VOFFSET = 3.0 * (OffsetDAC / 65536 - 0.5)."""
+        assert calc_offset_voltage(dac) == pytest.approx(voltage)
+        assert Settings().transform_offset(dac) == pytest.approx(voltage)
+
+    def test_old_and_new_settings_agree(self, set_file, old_settings):
+        setting = Settings.from_file(set_file, 0)
+        assert setting["channel"]["input"]["OffsetDAC"] == pytest.approx(
+            list(old_settings.OffsetVoltage)
+        )

@@ -151,7 +151,11 @@ class TraceDelayField(SettingsFieldBase):
 
 
 def calc_offset_voltage(offset_dac):
-    return 1.5 * ((32768 - offset_dac) / 32768)
+    """Convert OffsetDAC to the offset voltage VOFFSET in V.
+
+    Same convention as the XIA SDK: 0 -> -1.5 V, 32768 -> 0 V, 65536 -> +1.5 V.
+    """
+    return 1.5 * ((offset_dac - 32768) / 32768)
 
 
 class OffsetVoltageField(SettingsFieldBase):
