@@ -241,6 +241,19 @@ class TestComputeFastTriggerValidation:
         assert energies[0][1] == pytest.approx(2 * energies[0][0], rel=1e-3)
 
 
+class TestComputeEnergyLinearity:
+    def test_no_triggers(self):
+        traces_fpga = pixie16.analyze.convert_trace_to_FPGA(make_exp_pulses(100))
+        result = pixie16.analyze.compute_energy_linearity(
+            traces_fpga,
+            trigger_indices=[np.array([], dtype=int)] * 2,
+            energy_values=np.zeros(2),
+            baseline_index=100,
+            integration_length=20,
+        )
+        assert not result["validation_passed"]
+
+
 class TestConvertTraceToFPGA:
     def test_group_of_1D(self):
         N = 100

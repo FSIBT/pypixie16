@@ -845,12 +845,14 @@ def compute_energy_linearity(
     if len(X) == 0 or len(Y) == 0:
         return {"validation_passed": False, "error": "No data for linearity analysis"}
 
-    fit = np.poly1d(np.polyfit(X, Y, 1))
-    F = fit(X)
     mask = X > 0
 
+    # e.g. no triggers found: nothing to fit (polyfit would divide by 0)
     if mask.sum() == 0:
         return {"validation_passed": False, "error": "No valid data points"}
+
+    fit = np.poly1d(np.polyfit(X, Y, 1))
+    F = fit(X)
 
     X = X[mask]
     Y = Y[mask]
