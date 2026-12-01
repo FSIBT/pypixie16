@@ -85,3 +85,12 @@ def test_load_second_file_resets_channel_combobox(browser):
     browser.open_file(TWO_CHANNELS)
     combobox = browser.fasttrigger.channels
     assert [combobox.itemText(i) for i in range(combobox.count())] == ["9", "10"]
+
+
+def test_load_second_file_updates_mca(browser):
+    browser.open_file(SINGLE_CHANNEL)
+    browser.tab_change(2)
+    assert len(browser.mca.fig.axes) == 1
+    browser.open_file(TWO_CHANNELS)
+    browser.tab_change(2)
+    assert len(browser.mca.fig.axes) == 2

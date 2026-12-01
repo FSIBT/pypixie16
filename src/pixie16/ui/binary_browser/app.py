@@ -123,6 +123,8 @@ class BinaryApp(BaseApp):
         self.dataview.setModel(self.model)
 
     def update_gui(self):
+        # new data: recreate the MCA plots next time the tab is shown
+        self.mca.update = True
         self.fasttrigger.add_channels()
 
         self.channel_select.clear_channels()
