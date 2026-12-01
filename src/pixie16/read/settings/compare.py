@@ -74,6 +74,11 @@ def _compare_values(valueA, valueB, key_string):
     return [[key_string, valueA, valueB]]
 
 
+def _name(setting):
+    filename = getattr(setting, "filename", None)
+    return filename.name if filename is not None else "(not read from a file)"
+
+
 def compare_module_setting(A, B, quiet=False, channels=None, raw=False):
     """Compare the settings of two modules (for the new json based settings)
 
@@ -106,8 +111,8 @@ def compare_module_setting(A, B, quiet=False, channels=None, raw=False):
 
     if not quiet:
         print("Comparing settings:")
-        print(f"  a: {A.filename.name}")
-        print(f"  b: {B.filename.name}")
+        print(f"  a: {_name(A)}")
+        print(f"  b: {_name(B)}")
         print("")
         if output:
             keylen = max(len(k[0]) for k in output)

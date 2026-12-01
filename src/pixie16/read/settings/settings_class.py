@@ -44,6 +44,7 @@ class SettingsBase(UserDict):
         self.index_raw = {}
         self.duplicate_keys = []
         self._duplicate_paths = {}
+        self.filename = None  # only set by from_file
 
     def create_index(self, d: dict = None, level: list = None):
         """Create an index.

@@ -54,10 +54,25 @@ class TestCompareHelpers:
 
 
 class TestCompareModuleSetting:
-    def test_key_only_on_one_side(self, setting_a, data):
+    def test_identical(self, setting_a, data, capsys):
+        setting_b = Settings.from_dict(data)
+        assert compare_module_setting(setting_a, setting_b, quiet=True) is False
+        compare_module_setting(setting_a, setting_b)
+        out = capsys.readouterr().out
+        assert "Settings are identical" in out
+        assert "settings_file.json" in out
+        assert "not read from a file" in out
+
+    def test_key_only_on_one_side(self, setting_a, data, capsys):
         b = copy.deepcopy(data)
         del b["module"]["input"]["CoincWait"]
         b["module"]["input"]["NewParameter"] = 3
         setting_b = Settings.from_dict(b)
 
         assert compare_module_setting(setting_a, setting_b, quiet=True) is True
+
+    def test_raw(self, setting_a, data):
+        setting_b = Settings.from_dict(data)
+        assert (
+            compare_module_setting(setting_a, setting_b, quiet=True, raw=True) is False
+        )
