@@ -11,10 +11,12 @@ matplotlib.use("Agg")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from matplotlib import pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
+from pixie16.analyze import convert_trace_to_FPGA  # noqa: E402
 from pixie16.ui.binary_browser.app import BinaryApp  # noqa: E402
 
 FILES = Path(__file__).parent.parent / "files" / "bin"
@@ -106,3 +108,24 @@ def test_click_all_does_not_alias_channels(browser):
     browser.channel_select.channels[0].click()  # hide channel 9
     assert browser.selected_channels == [10]
     assert browser.channels == [9, 10]
+
+
+def test_failed_fast_trigger_clears_triggers(browser):
+    browser.open_file(SINGLE_CHANNEL)
+    ft = browser.fasttrigger
+    assert any(len(t) for t in ft.triggers_fpga)
+
+    # step right at the start of the trace: the trigger is too early to
+    # estimate the noise level and the validation fails
+    L = ft.ft.value["L (FPGA units)"]
+    G = ft.ft.value["G (FPGA units)"]
+    raw = np.full((3, 1000), 100, dtype=np.int64)
+    raw[:, (2 * L + G) * 5 :] += 1000
+    ft.raw_data = raw
+    ft.data_FPGA = convert_trace_to_FPGA(raw)
+    ft.update_fasttrigger()
+
+    assert ft.fast_plot.axes.get_title() == "Fast Trigger: cannot calculate noise level"
+    assert len(ft.triggers_fpga) == 3
+    assert all(len(t) == 0 for t in ft.triggers_fpga)
+    assert np.all(ft.energy_values == 0)

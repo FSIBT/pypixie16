@@ -65,8 +65,9 @@ class FastTrigger(QWidget):
         self.fast_trigger = np.zeros(self.N)[:, np.newaxis]
         # get N colors for plotting
         self.colors = matplotlib.colormaps["jet"](np.linspace(0, 1, self.N))
-        self.triggers = np.zeros(self.N)
-        self.triggers_fpga = np.zeros(self.N)
+        # one array of trigger positions per trace
+        self.triggers = [np.array([], dtype=int) for _ in range(self.N)]
+        self.triggers_fpga = [np.array([], dtype=int) for _ in range(self.N)]
         self._fast_filter_loss = 0
         self.baseline_index = 1
         self.energy_values = np.zeros(self.N)
@@ -194,7 +195,10 @@ class FastTrigger(QWidget):
         G = self.ft.value["G (FPGA units)"]
         T = self.ft.value["Threshold"]
 
-        self.triggers *= 0
+        # reset triggers, so that we don't use stale positions if the
+        # calculation fails below
+        self.triggers = [np.array([], dtype=int) for _ in self.raw_data]
+        self.triggers_fpga = [np.array([], dtype=int) for _ in self.raw_data]
 
         self.fast_plot.axes.clear()
         if self.data_FPGA.max() == 0:
