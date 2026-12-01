@@ -24,6 +24,7 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
   in us instead of raw FPGA values
 
 ### Added
+- `pixie16-convert-settings` command to convert old `.set` files to `.json`
 - pixie16-scope: headless tests; hardware integration tests rewritten
   against the real API (`pytest --hardware`, slot from `PIXIE16_TEST_SLOT`)
 - SDK errors print in red to stderr; `C_library_sdk.add_error_handler`
@@ -83,6 +84,8 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 - Tasks: improved queue management and status reporting frequency
 
 ### Fixed
+- `pixie16-parameter-scan --help` and `--list-parameters` crashed on
+  Windows (Python < 3.15) when the output was piped (non-ASCII `μs`)
 - pixie16-scope: Start overwrote every channel with channel 0's
   trigger, energy and trace settings; Apply while stopped started a
   hardware run; polarity was read from the wrong ChanCSRa bit when
