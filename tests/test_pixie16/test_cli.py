@@ -10,3 +10,46 @@ def test_live_coincidence_not_available(capsys):
         live_coincidence.main([])
     assert e.value.code == 1
     assert "not available yet" in capsys.readouterr().err
+
+
+def test_scope_slot_and_channels(monkeypatch):
+    import sys
+    from unittest import mock
+
+    import pixie16.ui
+    from pixie16.cli import scope
+
+    app_class = mock.Mock()
+    qapp = mock.Mock()
+    qapp.return_value.exec.return_value = 0
+    monkeypatch.setattr(pixie16.ui, "PixieScopeApp", app_class)
+    monkeypatch.setattr(pixie16.ui, "QApplication", qapp)
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)
+
+    with pytest.raises(SystemExit) as e:
+        scope.main(["--dummy", "--slot", "5", "--channels", "1, 2"])
+
+    assert e.value.code == 0
+    app_class.assert_called_once_with(dummy_mode=True, physical_slot=5, channels=[1, 2])
+
+
+def test_scope_defaults(monkeypatch):
+    import sys
+    from unittest import mock
+
+    import pixie16.ui
+    from pixie16.cli import scope
+
+    app_class = mock.Mock()
+    qapp = mock.Mock()
+    qapp.return_value.exec.return_value = 0
+    monkeypatch.setattr(pixie16.ui, "PixieScopeApp", app_class)
+    monkeypatch.setattr(pixie16.ui, "QApplication", qapp)
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)
+
+    with pytest.raises(SystemExit):
+        scope.main([])
+
+    app_class.assert_called_once_with(
+        dummy_mode=False, physical_slot=2, channels=list(range(16))
+    )

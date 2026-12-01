@@ -2,46 +2,39 @@
 Pixie16 Scope - Real-time visualization and parameter control for PIXIE-16 modules
 
 Usage:
-  pixie16-scope [--dummy] [--module <N>] [--channels <list>]
+  pixie16-scope [--dummy] [--slot <N>] [--channels <list>]
+  pixie16-scope (-h | --help)
 
 Options:
-  --dummy           Use dummy data for testing without hardware
-  --module <N>      Specify module number [default: 2]
-  --channels <list> Specify channels to display [default: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]
+  -h --help          Show this help.
+  --dummy            Use dummy data for testing without hardware
+  --slot <N>         Physical slot of the module in the PXI crate [default: 2]
+  --channels <list>  Comma separated channels to display [default: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]
 """
 
 from docopt import docopt
 
-commands = docopt(__doc__)
 
-
-def main():
-    import argparse
+def main(argv: list[str] | None = None):
     import sys
     import traceback
 
-    from pixie16.ui import PixieScopeApp, QApplication
+    commands = docopt(__doc__, argv=argv)
 
-    parser = argparse.ArgumentParser(description="PixieScope")
-    parser.add_argument("--dummy", action="store_true", help="Run in dummy mode")
-    parser.add_argument(
-        "--slot", type=int, default=2, help="Physical slot number in PXI crate"
-    )
-    parser.add_argument(
-        "--channels",
-        type=str,
-        default="0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15",
-        help="Comma-separated channel list",
-    )
-
-    args = parser.parse_args()
+    try:
+        slot = int(commands["--slot"])
+    except ValueError:
+        print("Error: Invalid slot number")
+        sys.exit(1)
 
     # Parse channels
     try:
-        channels = [int(ch.strip()) for ch in args.channels.split(",")]
+        channels = [int(ch.strip()) for ch in commands["--channels"].split(",")]
     except ValueError:
         print("Error: Invalid channel list format")
         sys.exit(1)
+
+    from pixie16.ui import PixieScopeApp, QApplication
 
     # Create QApplication
     app = QApplication(sys.argv)
@@ -55,25 +48,25 @@ def main():
     sys.excepthook = exception_hook
 
     # Print startup info
-    if args.dummy:
+    if commands["--dummy"]:
         print("Starting PIXIE-16 Scope in DUMMY MODE")
-        print(f"  - Will simulate PIXIE-16 in slot {args.slot}")
+        print(f"  - Will simulate PIXIE-16 in slot {slot}")
     else:
         print("Starting PIXIE-16 Scope with REAL HARDWARE")
-        print(f"  - Physical slot: {args.slot}")
+        print(f"  - Physical slot: {slot}")
         print(f"  - Channels: {channels}")
 
     window = None
     try:
         window = PixieScopeApp(
-            dummy_mode=args.dummy, physical_slot=args.slot, channels=channels
+            dummy_mode=commands["--dummy"], physical_slot=slot, channels=channels
         )
         window.show()
 
         print("\n" + "=" * 60)
         print("PIXIE-16 Scope is ready!")
         print("Usage:")
-        print("  - Select mode: MCA, List, or Traces")
+        print("  - Select mode: List Mode or MCA Mode")
         print("  - Click Start to begin acquisition")
         print("  - Use parameter controls to adjust settings")
         print("  - Click Stop to end acquisition")
