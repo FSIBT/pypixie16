@@ -1,9 +1,10 @@
 """Tests for reading old binary .set settings files.
 
 The fixture pixie16-settings-binary.set holds the first two modules
-(2 x 5120 bytes) of tests/files/set/pixie16-settings.set, which is a
-hex dump of a real 24-module .set file in `xxd -g2 -c16` format (with
-offsets and the ASCII column removed). It was converted back with
+(2 x 5120 bytes) of a real 24-module .set file. It was recovered from a
+hex dump of that file (`xxd -g2 -c16` format, offsets and ASCII column
+removed) that used to be in the repository as
+tests/files/set/pixie16-settings.set, using
 `tr -d ' \\n' < pixie16-settings.set | xxd -r -p`, which round-trips
 exactly.
 """
