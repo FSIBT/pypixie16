@@ -5,6 +5,7 @@ import sys
 import textwrap
 from unittest import mock
 
+import numpy as np
 import pytest
 
 from pixie16 import C_library_sdk as SDK
@@ -246,3 +247,71 @@ def test_save_dsp_parameters_bad_path(ok_sdk, handler_list, tmp_path):
 
 def test_init_system_returns_bool(ok_sdk):
     assert SDK.init_system([2], verbose=False) is True
+
+
+def _bits(value: int) -> list[bool]:
+    return [bool(int(x)) for x in f"{value:032b}"]
+
+
+@pytest.fixture
+def write_sdk(monkeypatch):
+    fake = mock.MagicMock()
+    monkeypatch.setattr(SDK, "SDK", fake)
+    return fake
+
+
+@pytest.mark.parametrize("name", SDK.MODULE_BIT_PATTERN_PARAMETERS)
+def test_write_module_parameter_bit_list(write_sdk, name, capsys):
+    SDK.write_single_module_parameter(name, _bits(0b1011), 0)
+    args = write_sdk.Pixie16WriteSglModPar.call_args.args
+    assert args[1].value == 0b1011
+    # a MagicMock return value must not be reported as an error
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize(
+    "value", [7, np.int64(7), np.uint32(7), np.array(7, dtype=np.uint32), 7.0]
+)
+def test_write_module_parameter_numpy_values(write_sdk, value):
+    SDK.write_single_module_parameter("SLOW_FILTER_RANGE", value, 1)
+    args = write_sdk.Pixie16WriteSglModPar.call_args.args
+    assert args[1].value == 7
+    assert args[2].value == 1
+
+
+def test_write_module_parameter_IEEE(write_sdk):
+    SDK.write_single_module_parameter("HOST_RT_PRESET", np.float64(2.5), 0)
+    args = write_sdk.Pixie16WriteSglModPar.call_args.args
+    assert SDK.converter_ulong_to_IEEE754(args[1]).value == 2.5
+
+
+def test_write_module_parameter_rejects_bad_value(write_sdk):
+    with pytest.raises(AssertionError):
+        SDK.write_single_module_parameter("SLOW_FILTER_RANGE", [True, False], 0)
+
+
+@pytest.mark.parametrize("name", SDK.CHANNEL_BIT_PATTERN_PARAMETERS)
+def test_write_channel_parameter_bit_list(write_sdk, name):
+    SDK.write_single_channel_parameter(name, _bits(0b110), 0, 3)
+    args = write_sdk.Pixie16WriteSglChanPar.call_args.args
+    assert args[1].value == 0b110
+    assert args[3].value == 3
+
+
+def test_write_channel_parameter_numpy_value(write_sdk):
+    SDK.write_single_channel_parameter("TRIGGER_THRESHOLD", np.array(12.5), 0, 0)
+    args = write_sdk.Pixie16WriteSglChanPar.call_args.args
+    assert args[1].value == 12.5
+
+
+def test_IEEE_conversion_roundtrip():
+    for x in [0.0, 1.5, -3.25, 60.0]:
+        as_int = SDK.converter_IEEE754_to_ulong(x)
+        assert SDK.converter_ulong_to_IEEE754(as_int).value == x
+        assert SDK.converter_ulong_to_IEEE754(as_int.value).value == x
+    assert SDK.converter_IEEE754_to_ulong(1.0).value == 0x3F800000
+
+
+def test_bits_to_int():
+    assert SDK._bits_to_int(_bits(0xDEADBEEF)) == 0xDEADBEEF
+    assert SDK._bits_to_int([True, False, True]) == 5

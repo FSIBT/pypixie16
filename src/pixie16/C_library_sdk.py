@@ -260,6 +260,43 @@ valid_channel_parameter_names = [
 ]
 
 
+# parameters that read_single_*_parameter can return as a list of 32 bools
+# (most significant bit first) and that the write functions accept as such
+CHANNEL_BIT_PATTERN_PARAMETERS = [
+    "CHANNEL_CSRA",
+    "CHANNEL_CSRB",
+    "MultiplicityMaskL",
+    "MultiplicityMaskH",
+]
+MODULE_BIT_PATTERN_PARAMETERS = [
+    "MODULE_CSRA",
+    "MODULE_CSRB",
+    "FastTrigBackplaneEna",
+    "TrigConfig0",
+    "TrigConfig1",
+    "TrigConfig2",
+    "TrigConfig3",
+]
+
+
+def _as_python_value(value):
+    """Convert numpy scalars and 0-d arrays (as returned by the read functions)."""
+    if isinstance(value, np.ndarray) and value.ndim == 0:
+        return value.item()
+    if isinstance(value, np.generic):
+        return value.item()
+    return value
+
+
+def _is_bit_list(value) -> bool:
+    return isinstance(value, list | tuple | np.ndarray)
+
+
+def _bits_to_int(bits: Iterable[bool]) -> int:
+    """Convert a list of bits (most significant bit first) to an integer."""
+    return int("".join(str(int(x)) for x in bits), 2)
+
+
 def converter_IEEE754_to_ulong(x: float) -> ctypes.c_uint32:
     """Converts a floating point number to a 32 bit integers representation."""
     a = (ctypes.c_float * 1)(x)
@@ -943,12 +980,10 @@ def read_single_channel_parameter(
     )
 
     # only convert certain settings to an array of bits (if requested)
-    if convert_bit_pattern and channel_parameter_name not in [
-        "CHANNEL_CSRA",
-        "CHANNEL_CSRB",
-        "MultiplicityMaskL",
-        "MultiplicityMaskH",
-    ]:
+    if (
+        convert_bit_pattern
+        and channel_parameter_name not in CHANNEL_BIT_PATTERN_PARAMETERS
+    ):
         convert_bit_pattern = False
 
     # convert to ctypes for library call
@@ -995,15 +1030,10 @@ def read_single_module_parameter(
     )
 
     # only convert certain settings to an array of bits (if requested)
-    if convert_bit_pattern and module_parameter_name not in [
-        "MODULE_CSRA",
-        "MODULE_CSRB",
-        "FastTrigBackplaneEna",
-        "TrigConfig0",
-        "TrigConfig1",
-        "TrigConfig2",
-        "TrigConfig3",
-    ]:
+    if (
+        convert_bit_pattern
+        and module_parameter_name not in MODULE_BIT_PATTERN_PARAMETERS
+    ):
         convert_bit_pattern = False
 
     # which parameters do we need to convert to float?
@@ -1229,15 +1259,14 @@ def write_single_channel_parameter(
         f"Not a valid channel parameter name. Given value {channel_parameter_name}"
     )
 
-    if channel_parameter_name in [
-        "CHANNEL_CSRA",
-        "CHANNEL_CSRB",
-        "MultiplicityMaskL",
-        "MultiplicityMaskH",
-    ]:
-        if isinstance(channel_parameter_data, list | tuple):
-            data = [str(int(x)) for x in channel_parameter_data]
-            channel_parameter_data = int("".join(data), 2)
+    channel_parameter_data = _as_python_value(channel_parameter_data)
+    if channel_parameter_name in CHANNEL_BIT_PATTERN_PARAMETERS:
+        if _is_bit_list(channel_parameter_data):
+            channel_parameter_data = _bits_to_int(channel_parameter_data)
+    assert isinstance(channel_parameter_data, int | float), (
+        f"Channel parameter '{channel_parameter_name}' not an integer or float."
+        f" Given value is {channel_parameter_data}"
+    )
 
     # We encountered a bug when setting coincidence windows to 10ns, so we check here and print a warning
     if channel_parameter_name == "FASTTRIGBACKLEN":
@@ -1254,11 +1283,11 @@ def write_single_channel_parameter(
     Cchannel = ctypes.c_ushort(channel)
 
     ret = SDK.Pixie16WriteSglChanPar(CChanParName, CChanParData, Cmodule, Cchannel)
-    check_return_code(ret, "write_single_channel_parameter")
-    if ret < 0:
-        print(
-            f"   Problem in mod={module} ch={channel} name={channel_parameter_name} value={channel_parameter_data} {ret=}"
-        )
+    check_return_code(
+        ret,
+        f"write_single_channel_parameter(mod={module} ch={channel}"
+        f" name={channel_parameter_name} value={channel_parameter_data})",
+    )
 
 
 def write_single_module_parameter(
@@ -1283,33 +1312,32 @@ def write_single_module_parameter(
     assert module_parameter_name in valid_module_parameter_names, (
         f"Module parameter name is invalid. Given module parameter name: {module_parameter_name}"
     )
-    assert isinstance(module_parameter_data, int | float) or all(
-        isinstance(x, bool) for x in module_parameter_data
-    ), (
-        f"Module parameter '{module_parameter_name}' not an integer or float. Given value is {module_parameter_data}"
+    module_parameter_data = _as_python_value(module_parameter_data)
+    if module_parameter_name in MODULE_BIT_PATTERN_PARAMETERS:
+        if _is_bit_list(module_parameter_data):
+            module_parameter_data = _bits_to_int(module_parameter_data)
+    assert isinstance(module_parameter_data, int | float), (
+        f"Module parameter '{module_parameter_name}' not an integer or float."
+        f" Given value is {module_parameter_data}"
     )
     # which parameters do we need to convert from float?
     parameter_list_convert_from_IEEE = ["HOST_RT_PRESET"]
-
-    if module_parameter_name in [
-        "MODULE_CSRA",
-        "MODULE_CSRB",
-    ]:
-        if isinstance(module_parameter_data, Iterable):
-            data = [str(int(x)) for x in module_parameter_data]
-            module_parameter_data = int("".join(data), 2)
 
     # convert to ctypes for library call
     CModParName = ctypes.c_char_p(bytes(module_parameter_name, "utf8"))
     if module_parameter_name in parameter_list_convert_from_IEEE:
         CModParData = converter_IEEE754_to_ulong(module_parameter_data)
     else:
-        CModParData = ctypes.c_uint(module_parameter_data)
+        assert float(module_parameter_data).is_integer(), (
+            f"Module parameter '{module_parameter_name}' needs an integer."
+            f" Given value is {module_parameter_data}"
+        )
+        CModParData = ctypes.c_uint(int(module_parameter_data))
     Cmodule = ctypes.c_ushort(module)
 
     ret = SDK.Pixie16WriteSglModPar(CModParName, CModParData, Cmodule)
-    check_return_code(ret, "write_single_module_parameter")
-    if ret != 0:
-        print(
-            f" write_single_module_parameter error for {module_parameter_name=} {module_parameter_data=} {module=}"
-        )
+    check_return_code(
+        ret,
+        f"write_single_module_parameter(mod={module}"
+        f" name={module_parameter_name} value={module_parameter_data})",
+    )
