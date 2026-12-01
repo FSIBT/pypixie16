@@ -1569,12 +1569,9 @@ class CoincidenceLogicTab(QWidget):
 
         try:
             # Get unified data directory path
-            if hasattr(self.parent(), "data_storage_manager"):
-                data_manager = self.parent().data_storage_manager
-            else:
-                from .data_manager import DataSettingsManager
+            from .data_manager import find_data_storage_manager
 
-                data_manager = DataSettingsManager()
+            data_manager = find_data_storage_manager(self)
             settings_path = data_manager.get_save_path(
                 "sessions", "coincidence_logic_settings.json"
             )
@@ -1611,12 +1608,9 @@ class CoincidenceLogicTab(QWidget):
                     )
 
             # Get unified data directory path
-            if hasattr(self.parent(), "data_storage_manager"):
-                data_manager = self.parent().data_storage_manager
-            else:
-                from .data_manager import DataSettingsManager
+            from .data_manager import find_data_storage_manager
 
-                data_manager = DataSettingsManager()
+            data_manager = find_data_storage_manager(self)
             export_path = data_manager.get_save_path(
                 "exports", f"timing_data_{int(time.time())}.csv"
             )

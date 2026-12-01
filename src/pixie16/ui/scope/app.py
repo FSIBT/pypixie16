@@ -116,6 +116,12 @@ class PixieHardwareManager:
     def load_default_settings(self) -> bool:
         return self.hw_manager.load_default_settings()
 
+    def apply_settings_file(self, filename) -> bool:
+        return self.hw_manager.apply_settings_file(filename)
+
+    def default_channel_parameters(self, channel: int) -> dict:
+        return self.hw_manager.default_channel_parameters(channel)
+
 
 class PixieScopeApp(QMainWindow):
     shutdown_requested = pyqtSignal()
@@ -1196,51 +1202,62 @@ class PixieScopeApp(QMainWindow):
             self.update_info_bar(f"No parameters found for M{module}:Ch{channel}")
 
     def load_default_settings(self):
+        """Fill the parameter panel with the built-in defaults.
+
+        Only the panel changes; nothing is written to the hardware until the
+        user presses Apply.
+        """
         try:
-            success = self.pixie_hw.load_default_settings()
-            if success:
-                # Refresh UI with loaded params
-                module = self.parameter_controls.module_spin.value()
-                channel = self.parameter_controls.channel_spin.value()
-                current_params = self.pixie_hw.get_all_parameters(module, channel)
-                if current_params:
-                    self.parameter_controls.set_all_parameters(current_params)
-                    for p_name, p_value in current_params.items():
-                        self._sync_parameter_to_plotter(p_name, p_value, channel)
-                self.update_info_bar("Loaded default settings successfully")
+            channel = self.parameter_controls.channel_spin.value()
+            defaults = self.pixie_hw.default_channel_parameters(channel)
+            if defaults:
+                self.parameter_controls.set_all_parameters(defaults)
+                self.update_info_bar(
+                    f"Filled panel with built-in defaults for Ch{channel} "
+                    "(not written to hardware - press Apply to Channel)"
+                )
             else:
                 self.update_info_bar("Failed to load default settings")
         except Exception as e:
             self.update_info_bar(f"Error loading defaults: {e}")
             logger.error(f"Error loading default settings: {e}")
 
-    def load_settings_from_file(self):
+    def load_settings_from_file(self, file_path=None):
         try:
-            from PyQt6.QtWidgets import QFileDialog
+            if not file_path:
+                from PyQt6.QtWidgets import QFileDialog
 
-            file_path, _ = QFileDialog.getOpenFileName(
-                self, "Load Settings File", "", "JSON Files (*.json);;All Files (*)"
-            )
+                file_path, _ = QFileDialog.getOpenFileName(
+                    self, "Load Settings File", "", "JSON Files (*.json);;All Files (*)"
+                )
             if not file_path:
                 return
 
-            import json
+            # Settings can only be written while the run is stopped
+            was_acquiring = self.is_acquiring
+            if was_acquiring:
+                self.stop_acquisition()
 
-            with open(file_path) as f:
-                settings_dict = json.load(f)
+            written = self.pixie_hw.apply_settings_file(file_path)
 
-            success = self.pixie_hw.read_from_dictionary(settings_dict)
-            if success:
-                module = self.parameter_controls.module_spin.value()
-                channel = self.parameter_controls.channel_spin.value()
-                current_params = self.pixie_hw.get_all_parameters(module, channel)
-                if current_params:
-                    self.parameter_controls.set_all_parameters(current_params)
-                    for p_name, p_value in current_params.items():
-                        self._sync_parameter_to_plotter(p_name, p_value, channel)
-                self.update_info_bar(f"Loaded settings from {file_path}")
+            module = self.parameter_controls.module_spin.value()
+            channel = self.parameter_controls.channel_spin.value()
+            current_params = self.pixie_hw.get_all_parameters(module, channel)
+            if current_params:
+                self.parameter_controls.set_all_parameters(current_params)
+                for p_name, p_value in current_params.items():
+                    self._sync_parameter_to_plotter(p_name, p_value, channel)
+
+            name = os.path.basename(file_path)
+            if written:
+                self.update_info_bar(f"Wrote settings from {name} to the hardware")
             else:
-                self.update_info_bar("Failed to load settings from file")
+                self.update_info_bar(
+                    f"Loaded settings from {name} (no hardware: values only)"
+                )
+
+            if was_acquiring:
+                self.start_acquisition()
         except Exception as e:
             self.update_info_bar(f"Error loading settings: {e}")
             logger.error(f"Error loading settings from file: {e}")

@@ -1,5 +1,9 @@
 """Unit tests for the scope's DynamicPixieHardwareManager (no Qt, no hardware)."""
 
+import json
+from pathlib import Path
+from unittest import mock
+
 import pytest
 
 from pixie16.ui.scope.hardware_manager import DynamicPixieHardwareManager
@@ -92,6 +96,51 @@ def test_polarity_round_trip_through_chan_csra(manager, polarity, other_bits):
     for ch in range(16):
         assert manager.get_parameter("Polarity", 0, ch) == polarity
         assert manager.get_parameter("CHANNEL_CSRA", 0, ch) == csra
+
+
+DEFAULT_SETTINGS = (
+    Path(__file__).parents[1] / "src" / "pixie16" / "data" / "default.json"
+)
+
+
+def test_apply_settings_file_writes_to_hardware(manager, monkeypatch):
+    import pixie16 as px
+
+    write = mock.Mock()
+    monkeypatch.setattr(px.control, "write_settings_from_file", write)
+    refreshed = []
+    monkeypatch.setattr(
+        manager, "refresh_parameter_cache", lambda m, ch: refreshed.append((m, ch))
+    )
+    manager.dummy_mode = False
+
+    assert manager.apply_settings_file(DEFAULT_SETTINGS) is True
+
+    write.assert_called_once_with(DEFAULT_SETTINGS)
+    assert refreshed == [(manager.module, ch) for ch in range(16)]
+    # FastThresh of channel 3 in default.json
+    data = json.loads(DEFAULT_SETTINGS.read_text())
+    expected = data[0]["channel"]["input"]["FastThresh"][3]
+    assert manager.get_parameter("TRIGGER_THRESHOLD", 0, 3) == expected
+
+
+def test_apply_settings_file_in_dummy_mode_only_updates_cache(manager):
+    assert manager.apply_settings_file(DEFAULT_SETTINGS) is False
+    assert manager.get_parameter("Polarity", 0, 0) in ("positive", "negative")
+
+
+def test_apply_settings_file_rejects_a_preset(manager, tmp_path):
+    preset = tmp_path / "preset.json"
+    preset.write_text(json.dumps({"TRIGGER_THRESHOLD": 10, "channel": 3}))
+    with pytest.raises(ValueError):
+        manager.apply_settings_file(preset)
+
+
+def test_default_channel_parameters_leave_cache_alone(manager):
+    before = manager.get_all_parameters(0, 3)
+    defaults = manager.default_channel_parameters(3)
+    assert "TRIGGER_THRESHOLD" in defaults
+    assert manager.get_all_parameters(0, 3) == before
 
 
 def test_mode_settings_use_manager_module(manager):

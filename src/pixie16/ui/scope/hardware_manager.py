@@ -865,6 +865,39 @@ class DynamicPixieHardwareManager:
             logger.error(f"Failed to load default settings: {e}")
             return False
 
+    def apply_settings_file(self, filename) -> bool:
+        """Write a pixie16 settings JSON file to the module and update the cache.
+
+        Returns True if the settings were written to the hardware, False if
+        only the cache was updated (dummy mode / no hardware). Raises on
+        an invalid file or a failed hardware write. The run must be stopped.
+        """
+        filename = Path(filename)
+        with filename.open() as f:
+            settings_dict = json.load(f)
+
+        if not self.read_from_dictionary(settings_dict):
+            raise ValueError(f"{filename.name} is not a valid pixie16 settings file")
+
+        if self.dummy_mode or not self.state.is_initialized:
+            return False
+
+        px.control.write_settings_from_file(filename)
+        # Cache what the hardware actually accepted
+        for channel in range(16):
+            self.refresh_parameter_cache(self.module, channel)
+        return True
+
+    def default_channel_parameters(self, channel: int) -> dict[str, any]:
+        """Parameters for ``channel`` from the packaged default settings.
+
+        Neither the cache nor the hardware is changed.
+        """
+        scratch = DynamicPixieHardwareManager(self.physical_slot, dummy_mode=True)
+        if not scratch.load_default_settings():
+            return {}
+        return scratch.get_all_parameters(0, channel)
+
     def cleanup(self):
         try:
             self.stop_acquisition()

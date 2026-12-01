@@ -4,6 +4,7 @@ These run the real PixieScopeApp in dummy mode on the offscreen Qt
 platform; no hardware or XIA SDK is needed.
 """
 
+import json
 import os
 import signal
 import threading
@@ -444,3 +445,68 @@ def test_close_waits_for_loading_thread(scope, qapp, monkeypatch):
     scope.close()
 
     assert_fully_stopped(scope)
+
+
+# --------------------------------------------------------------------------
+# presets and settings files
+# --------------------------------------------------------------------------
+
+DEFAULT_SETTINGS = os.path.join(
+    os.path.dirname(__file__), "..", "src", "pixie16", "data", "default.json"
+)
+
+
+def test_preset_round_trip_goes_through_apply(scope, qapp, tmp_path):
+    controls = scope.parameter_controls
+    controls.parameter_widgets["TRIGGER_THRESHOLD"].setValue(1234)
+    preset = controls.get_all_parameters()
+    preset.update({"module": 0, "channel": 5, "timestamp": 0.0})
+    path = tmp_path / "preset.json"
+    path.write_text(json.dumps(preset))
+
+    controls.parameter_widgets["TRIGGER_THRESHOLD"].setValue(10)
+    controls.channel_spin.blockSignals(True)
+    controls.channel_spin.setValue(2)
+    controls.channel_spin.blockSignals(False)
+    controls.apply_preset_file(str(path))
+
+    assert controls.parameter_widgets["TRIGGER_THRESHOLD"].value() == 1234
+    pending = {p[0]: p for p in scope._pending_params}
+    assert pending["TRIGGER_THRESHOLD"] == ("TRIGGER_THRESHOLD", 1234, 0, 2)
+    assert "timestamp" not in pending
+
+    scope._apply_timer.stop()
+    scope._execute_apply_batch()
+    assert "Applied" in scope.info_bar.text()
+    assert scope.is_acquiring is False
+
+
+def test_widgets_find_app_data_directory(scope):
+    from pixie16.ui.scope.data_manager import find_data_storage_manager
+
+    assert (
+        find_data_storage_manager(scope.parameter_controls)
+        is scope.data_storage_manager
+    )
+    assert (
+        find_data_storage_manager(scope.spectrum_tab.coincidence_tab)
+        is scope.data_storage_manager
+    )
+
+
+def test_defaults_fill_panel_without_touching_cache(scope):
+    before = scope.pixie_hw.get_all_parameters(0, 0)
+    scope.parameter_controls.parameter_widgets["TRIGGER_THRESHOLD"].setValue(1)
+
+    scope.load_default_settings()
+
+    widget = scope.parameter_controls.parameter_widgets["TRIGGER_THRESHOLD"]
+    assert widget.value() != 1
+    assert scope.pixie_hw.get_all_parameters(0, 0) == before
+    assert "not written to hardware" in scope.info_bar.text()
+
+
+def test_settings_file_in_dummy_mode_says_values_only(scope):
+    scope.load_settings_from_file(DEFAULT_SETTINGS)
+    assert "values only" in scope.info_bar.text()
+    assert scope.is_acquiring is False

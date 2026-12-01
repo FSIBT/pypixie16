@@ -671,12 +671,9 @@ class TracesPlotter(QWidget):
     def save_traces_buffer(self):
         try:
             # Get unified data directory path
-            if hasattr(self.parent(), "data_storage_manager"):
-                data_manager = self.parent().data_storage_manager
-            else:
-                from .data_manager import DataSettingsManager
+            from .data_manager import find_data_storage_manager
 
-                data_manager = DataSettingsManager()
+            data_manager = find_data_storage_manager(self)
 
             selected_channel = self.channels[self.channel_combo.currentIndex()]
             timestamp = int(time.time())

@@ -615,12 +615,11 @@ class ParameterControls(QGroupBox):
 
     def load_preset(self):
         try:
-            if hasattr(self.parent(), "data_storage_manager"):
-                data_manager = self.parent().data_storage_manager
-                default_dir = data_manager.get_data_directory() / "sessions"
-                default_dir.mkdir(parents=True, exist_ok=True)
-            else:
-                default_dir = Path.home() / "PIXIE16_settings"
+            from .data_manager import find_data_storage_manager
+
+            data_manager = find_data_storage_manager(self)
+            default_dir = data_manager.get_data_directory() / "sessions"
+            default_dir.mkdir(parents=True, exist_ok=True)
 
             file_path, _ = QFileDialog.getOpenFileName(
                 self,
@@ -630,51 +629,58 @@ class ParameterControls(QGroupBox):
             )
 
             if file_path:
-                with open(file_path) as f:
-                    preset = json.load(f)
-
-                # Load settings to GUI first
-                self.set_all_parameters(preset)
-
-                # Apply to hardware using parent's hardware manager (if available)
-                if hasattr(self.parent(), "pixie_hw") and self.parent().pixie_hw:
-                    try:
-                        success = self.parent().pixie_hw.read_from_dictionary(preset)
-                        if success:
-                            self.status_message.emit(
-                                f"Loaded preset from {Path(file_path).name} and applied to hardware"
-                            )
-                        else:
-                            self.status_message.emit(
-                                f"Loaded preset from {Path(file_path).name} to GUI only (hardware apply failed)"
-                            )
-                    except Exception as hw_error:
-                        logger.warning(
-                            f"Failed to apply preset to hardware: {hw_error}"
-                        )
-                        self.status_message.emit(
-                            f"Loaded preset from {Path(file_path).name} to GUI only (hardware error)"
-                        )
-                else:
-                    self.status_message.emit(
-                        f"Loaded preset from {Path(file_path).name} to GUI only (no hardware access)"
-                    )
+                self.apply_preset_file(file_path)
 
         except Exception as e:
             error_msg = f"Error loading preset: {e}"
             logger.error(error_msg)
             self.status_message.emit(error_msg)
-            QMessageBox.warning(self, "Load Error", error_msg)
+
+    def apply_preset_file(self, file_path):
+        """Load a preset written by save_preset and apply it.
+
+        A preset is a flat {parameter: value} dict for one channel (plus
+        some metadata). The values are shown in the GUI and then sent through
+        the normal Apply path (parameter_changed) to the currently selected
+        module/channel, so they are validated and written to the hardware,
+        and the app reports how many were applied.
+        """
+        with open(file_path) as f:
+            preset = json.load(f)
+        if not isinstance(preset, dict):
+            raise ValueError("not a parameter preset (expected a JSON object)")
+
+        params = {
+            name: value
+            for name, value in preset.items()
+            if name in self.parameter_widgets
+        }
+        if not params:
+            self.status_message.emit(
+                f"{Path(file_path).name} contains no known parameters"
+            )
+            return
+
+        self.set_all_parameters(params)
+
+        module = self.module_spin.value()
+        channel = self.channel_spin.value()
+        # Re-read from the widgets so values are the ones the GUI accepted
+        current = self.get_all_parameters()
+        for name in params:
+            self.parameter_changed.emit(name, current[name], module, channel)
+
+        self.status_message.emit(
+            f"Loaded preset {Path(file_path).name}: applying {len(params)} "
+            f"parameters to M{module}:Ch{channel}"
+        )
 
     def save_preset(self):
         try:
             # Get unified data directory as default location
-            if hasattr(self.parent(), "data_storage_manager"):
-                data_manager = self.parent().data_storage_manager
-            else:
-                from .data_manager import DataSettingsManager
+            from .data_manager import find_data_storage_manager
 
-                data_manager = DataSettingsManager()
+            data_manager = find_data_storage_manager(self)
             default_dir = data_manager.get_data_directory() / "sessions"
             default_dir.mkdir(parents=True, exist_ok=True)
             default_path = default_dir / f"pixie_preset_{int(time.time())}.json"

@@ -23,6 +23,22 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import QSettings, QStandardPaths, pyqtSignal
 
 
+def find_data_storage_manager(widget):
+    """Return the scope app's DataSettingsManager for an embedded widget.
+
+    ``widget.parent()`` is normally a layout container rather than the app,
+    so walk up the whole parent chain. Falls back to a manager built from
+    the saved settings when the widget is not inside the app.
+    """
+    obj = widget
+    while obj is not None:
+        manager = getattr(obj, "data_storage_manager", None)
+        if manager is not None:
+            return manager
+        obj = obj.parent()
+    return DataSettingsManager()
+
+
 class DataSettingsManager:
     def __init__(self, settings_dict=None):
         self.settings = QSettings("PIXIE16", "Scope")
