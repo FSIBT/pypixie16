@@ -705,7 +705,7 @@ def take_MCA_spectra(
 
         while keep_running and (time.time() - start < duration):
             keep_running = False
-            for m, _ in enumerate(modules):
+            for m in modules:
                 r = SDK.check_run_status(m)
                 sys.stdout.flush()
                 if r == 1:

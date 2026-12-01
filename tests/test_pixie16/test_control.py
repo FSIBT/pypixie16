@@ -1,5 +1,6 @@
 from unittest import mock
 
+import numpy as np
 import pytest
 
 import pixie16
@@ -160,3 +161,34 @@ def test_change_bit_parameter():
 
     with pytest.raises(AssertionError):
         pixie16.control._change_bit_parameter("Director", "yes", [False] * 32)
+
+
+@pytest.fixture
+def real_control(monkeypatch):
+    """A fresh copy of pixie16.control that is not mocked, with a fake SDK.
+
+    In mock mode (no XIA library) pixie16/__init__.py replaces the
+    SDK-calling functions in pixie16.control, so load an untouched copy.
+    """
+    import importlib.util
+
+    spec = importlib.util.find_spec("pixie16.control")
+    spec = importlib.util.spec_from_file_location("pixie16._control_copy", spec.origin)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    module.SDK = mock.MagicMock()
+    monkeypatch.setattr(module.time, "sleep", lambda seconds: None)
+    return module
+
+
+def test_take_MCA_spectra_polls_module_numbers(real_control):
+    real_control.SDK.check_run_status.return_value = False
+    real_control.module_list = [2, 3, 4]
+
+    real_control.take_MCA_spectra([(2, 0), (2, 5)], duration=10, verbose=False)
+
+    polled = {c.args[0] for c in real_control.SDK.check_run_status.call_args_list}
+    assert polled == {2}
+    read = [c.args for c in real_control.SDK.read_histogram_from_module.call_args_list]
+    assert read == [(2, 0), (2, 5)]
