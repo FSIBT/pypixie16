@@ -70,6 +70,9 @@ master_doc = "index"
 # ones.
 extensions = ["sphinx.ext.autodoc", "sphinx.ext.napoleon", "myst_parser"]
 
+# definition lists are used in the pages for the command line tools
+myst_enable_extensions = ["deflist"]
+
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ["_templates"]
 

@@ -9,8 +9,12 @@ to XIA's C-library `SDK`_ that needs to be installed and compiled for
 the package to function. This python library provides all functions of
 the C-library as python functions, as well as, some higher level
 functions and classes to make data acquisition more pythonic and easy.
-Furthermore, this module also provides some Qt user interfaces to
-browse binary data files and helper functions to analyze data and tune parameters.
+The package also includes ``pixie16-scope``, a live oscilloscope and
+spectrum viewer: it boots a module, shows traces, energy spectra, the
+trigger and energy filters and the coincidence logic as the data comes
+in, and lets you tune the parameters while you watch. It can also replay
+recorded list-mode files without hardware. Further Qt programs browse
+binary data files, and helper functions analyze data and scan parameters.
 
 Pypixie16 has been tested using the 64-bit version of XIA's library (>=3.3)
 complied with Visual Studio 2022 on Windows.

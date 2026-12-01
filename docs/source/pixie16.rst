@@ -18,15 +18,20 @@ A quick introduction including example for some use cases:
    pixie16-change_settings
    pixie16-run
 
-Executables
------------
+Programs
+--------
 
-The following programs are included in pypixie16:
+The following programs are included in pypixie16. Start with
+``pixie16-scope``: it boots a module and lets you see traces, spectra
+and the trigger logic while you tune the parameters.
 
 .. toctree::
    :maxdepth: 1
 
+   pixie16-scope
    pixie16-binary-browser
    pixie16-parameter-scan
    pixie16-coincidence
+   pixie16-convert-settings
+   pixie16-change-setting
 

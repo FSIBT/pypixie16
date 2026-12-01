@@ -63,6 +63,14 @@ path to the firmware that should be used (here multiple configuration
 can be saved by using "Firmware.\<name\>" as additional header and the
 path to where the data should be stored.
 
+## First steps
+
+The quickest way to get going is `pixie16-scope` (see
+[pixie16-scope](pixie16-scope.md)): it boots the module, shows traces
+and spectra, and lets you tune the parameters while you watch. With
+`pixie16-scope --dummy` you can also look at recorded list-mode files
+without any hardware.
+
 ## Using the module
 
 Once installed, the modules can be imported using
