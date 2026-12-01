@@ -78,3 +78,10 @@ def test_load_second_file_resets_channel_buttons(browser):
     assert browser.selected_channels == [9]
     button.click()
     assert sorted(browser.selected_channels) == [9, 10]
+
+
+def test_load_second_file_resets_channel_combobox(browser):
+    browser.open_file(SINGLE_CHANNEL)
+    browser.open_file(TWO_CHANNELS)
+    combobox = browser.fasttrigger.channels
+    assert [combobox.itemText(i) for i in range(combobox.count())] == ["9", "10"]

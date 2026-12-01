@@ -142,6 +142,8 @@ class FastTrigger(QWidget):
                     tmp.setHidden(not tmp.isHidden())
 
     def add_channels(self):
+        # remove the channels of a previously loaded file
+        self.channels.clear()
         for c in self.main.channels:
             self.channels.addItem(str(c))
 
@@ -451,6 +453,9 @@ class FastTrigger(QWidget):
         self.energy_linearity_plot.canvas.draw()
 
     def pick_channel(self, i):
+        if i < 0:
+            # combobox got cleared
+            return
         channel = self.main.channels[i]
 
         self.update_traces(channel)
