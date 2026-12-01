@@ -567,7 +567,7 @@ def timestamps_sizes_and_channel_from_files_generator(files):
 
 def data_rate_from_file(files):
     """
-    Calculate the data rate in MB/s from a list of binary files.
+    Calculate the data rate in MiB/s (1 MiB = 1024 * 1024 bytes) from a list of binary files.
     Returns a dictionary with the data rate for each second in the data set
     (an empty dictionary if there are no events).
     """
@@ -589,15 +589,15 @@ def data_rate_from_file(files):
             data[sec] = 0
         data[sec] += b
 
-    # Convert to MB/s
+    # Convert to MiB/s
     data_rate = {sec: b / (8 * 1024 * 1024) for sec, b in data.items()}
     return data_rate
 
 
 def data_rate_per_channel_from_file(files):
     """
-    Calculate the data rate in MB/s per channel from a list of binary files.
-    Returns a nested dictionary {channel: {second: MB/s}}.
+    Calculate the data rate in MiB/s (1 MiB = 1024 * 1024 bytes) per channel from a list of binary files.
+    Returns a nested dictionary {channel: {second: MiB/s}}.
     """
     files = to_tuple(files)
     data = defaultdict(lambda: defaultdict(int))
