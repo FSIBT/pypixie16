@@ -277,7 +277,10 @@ Checkboxes to enable/disable channel visibility on plots. Display channel select
 ### Live Acquisition
 ```
 Hardware FIFO → data_timer (50ms) → read_list_mode_fifo()
-  → for each event:
+  → LiveDataReader decodes events in its worker thread
+  → EventBridge (event_bridge.py) queues them (bounded, drops oldest when
+    the GUI falls behind) and drains them on the GUI thread
+  → process_list_mode_event(), for each event:
       ├─ traces_plotter.add_trace_data(ch, trace, energy, ts)
       │   ├─ stores in trace_data[ch] deque
       │   ├─ feeds persistence_histogram
@@ -305,7 +308,7 @@ User edits spinbox on Trigger tab → clicks "Apply to Channel"
       6. update UI spinboxes (only written params)
       7. _sync_parameter_to_plotter() → update hardware_params
       8. clear trace buffers if TRACE_LENGTH/DELAY changed
-      9. start_acquisition()
+      9. start_acquisition() — only if acquisition was running before
 ```
 
 ## SDK Name → Plotter Key Mapping
