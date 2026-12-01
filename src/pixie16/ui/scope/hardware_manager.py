@@ -364,7 +364,15 @@ class DynamicPixieHardwareManager:
             return isinstance(value, bool)
         return True
 
+    SUPPORTED_MODES = ("histogram", "list", "traces")
+
     def start_mode(self, mode: str) -> bool:
+        if mode not in self.SUPPORTED_MODES:
+            # Reject before touching the hardware: an unknown mode must not
+            # stop the current run or change any channel settings.
+            logger.error(f"Unknown mode: {mode}")
+            return False
+
         with self.mode_transition_lock:
             try:
                 if self.state.is_running:
@@ -381,11 +389,8 @@ class DynamicPixieHardwareManager:
                     success = self._start_histogram_mode()
                 elif mode == "list":
                     success = self._start_list_mode()
-                elif mode == "traces":
+                else:  # "traces"
                     success = self._start_traces_mode()
-                else:
-                    logger.error(f"Unknown mode: {mode}")
-                    return False
 
                 if success:
                     self.state.is_running = True
