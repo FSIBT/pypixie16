@@ -94,3 +94,15 @@ def test_load_second_file_updates_mca(browser):
     browser.open_file(TWO_CHANNELS)
     browser.tab_change(2)
     assert len(browser.mca.fig.axes) == 2
+
+
+def test_click_all_does_not_alias_channels(browser):
+    browser.open_file(TWO_CHANNELS)
+    all_button = browser.channel_select.channels[-1]
+    all_button.click()  # off
+    assert browser.selected_channels == []
+    all_button.click()  # on
+    assert sorted(browser.selected_channels) == [9, 10]
+    browser.channel_select.channels[0].click()  # hide channel 9
+    assert browser.selected_channels == [10]
+    assert browser.channels == [9, 10]

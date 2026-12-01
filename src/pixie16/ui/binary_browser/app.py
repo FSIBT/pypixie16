@@ -197,7 +197,8 @@ class BinaryApp(BaseApp):
 
     def click_channel(self, channel, button):
         if channel == "all" and button.isChecked():
-            self.selected_channels = self.channels
+            # copy, so that hiding a channel later does not modify self.channels
+            self.selected_channels = list(self.channels)
         elif channel == "all" and not button.isChecked():
             self.selected_channels = []
         else:
