@@ -71,6 +71,10 @@ class DynamicPixieHardwareManager:
 
         self.parameter_cache = {}
 
+        # Logical module index of ``physical_slot``. We boot exactly one
+        # slot, so the SDK numbers it as module 0.
+        self.module = 0
+
     def initialize_system(self) -> bool:
         if self.dummy_mode:
             logger.info("DUMMY MODE: Simulating PIXIE-16 initialization")
@@ -405,38 +409,51 @@ class DynamicPixieHardwareManager:
                 logger.error(f"Mode transition to {mode} failed: {e}")
                 return False
 
+    # Per-channel parameters that are re-sent to the hardware on every start
+    MODE_CHANNEL_PARAMETERS = (
+        "TRIGGER_THRESHOLD",
+        "TRIGGER_RISETIME",
+        "TRIGGER_FLATTOP",
+        "ENERGY_RISETIME",
+        "ENERGY_FLATTOP",
+        "TRACE_LENGTH",
+        "TRACE_DELAY",
+    )
+
     def _get_mode_settings(self, mode: str) -> dict[str, any]:
+        channels = list(self.state.enabled_channels)
         base_settings = {
-            "channels": [(0, ch) for ch in self.state.enabled_channels],
+            "channels": [(self.module, ch) for ch in channels],
         }
 
         if mode in self.mode_parameter_templates:
             base_settings.update(self.mode_parameter_templates[mode])
 
         # Include current channel parameters for mode settings
-        current_params = self._get_current_channel_parameters()
+        current_params = self._get_current_channel_parameters(channels)
         base_settings.update(current_params)
 
         return base_settings
 
-    def _get_current_channel_parameters(self) -> dict[str, any]:
+    def _get_current_channel_parameters(self, channels: list[int]) -> dict[str, list]:
+        """Return the cached value of each mode parameter, one entry per channel.
+
+        The values are lists in the same order as ``channels`` so that
+        ``change_setting_from_dict`` writes each channel's own value instead
+        of copying one channel's tuning to all of them. A parameter that is
+        not cached for every channel is left out, so the hardware keeps
+        whatever it has for it.
+        """
+        module_params = self.state.current_parameters.get(self.module, {})
         params = {}
-
-        if 0 in self.state.current_parameters:
-            channel_0_params = self.state.current_parameters[0].get(0, {})
-
-            for param_name, value in channel_0_params.items():
-                if param_name in [
-                    "TRIGGER_THRESHOLD",
-                    "TRIGGER_RISETIME",
-                    "TRIGGER_FLATTOP",
-                    "ENERGY_RISETIME",
-                    "ENERGY_FLATTOP",
-                    "TRACE_LENGTH",
-                    "TRACE_DELAY",
-                ]:
-                    params[param_name] = value
-
+        for param_name in self.MODE_CHANNEL_PARAMETERS:
+            values = [module_params.get(ch, {}).get(param_name) for ch in channels]
+            if values and all(v is not None for v in values):
+                params[param_name] = values
+            else:
+                logger.debug(
+                    f"{param_name} not cached for all channels; not re-sending it"
+                )
         return params
 
     def _apply_mode_settings(self, settings: dict[str, any]) -> bool:
@@ -581,7 +598,9 @@ class DynamicPixieHardwareManager:
 
                     histograms[channel] = hist
             else:
-                module_channels = [(0, ch) for ch in self.state.enabled_channels]
+                module_channels = [
+                    (self.module, ch) for ch in self.state.enabled_channels
+                ]
                 hist_list = px.control.read_histograms(module_channels)
 
                 for i, channel in enumerate(self.state.enabled_channels):
