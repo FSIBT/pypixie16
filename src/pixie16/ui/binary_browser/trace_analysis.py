@@ -207,8 +207,7 @@ class FastTrigger(QWidget):
             self._fast_filter_loss = (2 * L + G - 1) * 5  # raw samples
             self.triggers = result["trigger_indices"]
             self.triggers_fpga = [
-                (idx + self._fast_filter_loss) // 5
-                for idx in self.triggers
+                (idx + self._fast_filter_loss) // 5 for idx in self.triggers
             ]
             baseline_stats = result["baseline_stats"]
 
@@ -317,7 +316,10 @@ class FastTrigger(QWidget):
             if len(self.triggers_fpga[i]):
                 # calculate trigger position in energy-domain time units
                 trigger_pos = (
-                    int(self.triggers_fpga[i][0]) // self.slow_filter_range - 2 * L - G + P
+                    int(self.triggers_fpga[i][0]) // self.slow_filter_range
+                    - 2 * L
+                    - G
+                    + P
                 )
                 if pad_data:
                     trigger_pos += pad_length
@@ -415,7 +417,11 @@ class FastTrigger(QWidget):
         L = self.energy_linearity.value["L"]
 
         linearity_result = compute_energy_linearity(
-            self.data_FPGA, self.triggers_fpga, self.energy_values, self.baseline_index, L
+            self.data_FPGA,
+            self.triggers_fpga,
+            self.energy_values,
+            self.baseline_index,
+            L,
         )
 
         self.energy_linearity_plot.axes.clear()

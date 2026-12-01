@@ -215,7 +215,9 @@ class ParameterControls(QGroupBox):
 
     def create_parameter_tabs(self):
         self.param_tabs = QTabWidget()
-        self.param_tabs.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+        self.param_tabs.setSizePolicy(
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum
+        )
 
         # Core acquisition parameters
         trigger_tab = self.create_trigger_tab()
@@ -526,7 +528,9 @@ class ParameterControls(QGroupBox):
         count = 0
         for param_name in active_param_names:
             if param_name in all_params:
-                self.parameter_changed.emit(param_name, all_params[param_name], module, channel)
+                self.parameter_changed.emit(
+                    param_name, all_params[param_name], module, channel
+                )
                 count += 1
 
         self.status_message.emit(
@@ -704,4 +708,3 @@ class ParameterControls(QGroupBox):
             logger.error(error_msg)
             self.status_message.emit(error_msg)
             QMessageBox.warning(self, "Save Error", error_msg)
-

@@ -595,7 +595,9 @@ def data_rate_per_channel_from_file(files):
     """
     data = defaultdict(lambda: defaultdict(int))
 
-    for channel, timestamp, word in timestamps_sizes_and_channel_from_files_generator(files):
+    for channel, timestamp, word in timestamps_sizes_and_channel_from_files_generator(
+        files
+    ):
         sec = math.floor(timestamp * 1e-9)
         data[channel][sec] += word * 32  # word size is 32 bits
 

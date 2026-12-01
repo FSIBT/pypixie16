@@ -162,9 +162,7 @@ class BinaryLoadingThread(QThread):
             self.progress.emit(f"Reading {size_mb:.1f} MB file...")
 
             self.progress.emit("Parsing events...")
-            events = list(
-                read_list_mode_data_as_events([self.filename])
-            )
+            events = list(read_list_mode_data_as_events([self.filename]))
             events.sort(key=lambda x: x.timestamp)
             self.progress.emit(f"Loaded {len(events)} events")
             self.finished.emit(events, self.filename)
@@ -376,12 +374,13 @@ class BinaryFileLoader(QWidget):
 
     def _check_cfd_warning(self):
         try:
-            if not self.parent_scope or not hasattr(self.parent_scope, 'spectrum_tab'):
+            if not self.parent_scope or not hasattr(self.parent_scope, "spectrum_tab"):
                 return
             spectrum_tab = self.parent_scope.spectrum_tab
 
-            if (hasattr(spectrum_tab, 'trace_types') and
-                    spectrum_tab.trace_types.get('cfd', False)):
+            if hasattr(spectrum_tab, "trace_types") and spectrum_tab.trace_types.get(
+                "cfd", False
+            ):
                 QMessageBox.warning(
                     self,
                     "CFD Timing Warning",
@@ -524,7 +523,9 @@ class BinaryFileLoader(QWidget):
                     )
 
             # Update internal MCA data storage
-            if hasattr(self.parent_scope, "mca_data") and hasattr(self.parent_scope, "cumulative_mca_data"):
+            if hasattr(self.parent_scope, "mca_data") and hasattr(
+                self.parent_scope, "cumulative_mca_data"
+            ):
                 for channel, histogram in histograms.items():
                     if channel in self.parent_scope.mca_data:
                         self.parent_scope.mca_data[channel] = histogram
@@ -604,4 +605,3 @@ class BinaryFileLoader(QWidget):
             return f"Binary: {self.current_file.name} ({self.total_events:,} events)"
         else:
             return "Live data"
-

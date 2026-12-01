@@ -317,4 +317,3 @@ class ChannelDisplayControls(QGroupBox):
                 checkbox.blockSignals(False)
                 self.update_selected_channels()
                 self.channels_changed.emit(self.selected_channels)
-

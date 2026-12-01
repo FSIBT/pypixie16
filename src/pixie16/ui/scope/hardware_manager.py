@@ -156,9 +156,11 @@ class DynamicPixieHardwareManager:
 
                 for param in param_names:
                     try:
-                        raw_value = px.SDK.read_single_channel_parameter(param, 0, channel, convert_bit_pattern=False)
-                        # Convert numpy types to Python types for compatibility with control.py  
-                        if hasattr(raw_value, 'dtype'):  # numpy array/scalar
+                        raw_value = px.SDK.read_single_channel_parameter(
+                            param, 0, channel, convert_bit_pattern=False
+                        )
+                        # Convert numpy types to Python types for compatibility with control.py
+                        if hasattr(raw_value, "dtype"):  # numpy array/scalar
                             if np.issubdtype(raw_value.dtype, np.floating):
                                 value = float(raw_value.item())
                             elif np.issubdtype(raw_value.dtype, np.integer):
@@ -167,12 +169,17 @@ class DynamicPixieHardwareManager:
                                 value = raw_value.item()
                         else:
                             value = raw_value
-                        logger.debug(f"Parameter {param} Ch{channel}: {raw_value} ({type(raw_value)}) -> {value} ({type(value)})")
+                        logger.debug(
+                            f"Parameter {param} Ch{channel}: {raw_value} ({type(raw_value)}) -> {value} ({type(value)})"
+                        )
                         channel_params[param] = value
                     except Exception as e:
                         import traceback
+
                         logger.warning(f"Could not read {param} for Ch{channel}: {e}")
-                        logger.debug(f"Full traceback for {param} Ch{channel}:\n{traceback.format_exc()}")
+                        logger.debug(
+                            f"Full traceback for {param} Ch{channel}:\n{traceback.format_exc()}"
+                        )
 
                 self.state.current_parameters[0][channel] = channel_params
 
@@ -265,10 +272,22 @@ class DynamicPixieHardwareManager:
 
     # Parameters that must be set at module level, not channel level
     MODULE_PARAMETERS = {
-        "MODULE_CSRA", "MODULE_CSRB", "MODULE_FORMAT", "MAX_EVENTS",
-        "SYNCH_WAIT", "IN_SYNCH", "SLOW_FILTER_RANGE", "FAST_FILTER_RANGE",
-        "FastTrigBackplaneEna", "CrateID", "SlotID", "ModID",
-        "TrigConfig0", "TrigConfig1", "TrigConfig2", "TrigConfig3",
+        "MODULE_CSRA",
+        "MODULE_CSRB",
+        "MODULE_FORMAT",
+        "MAX_EVENTS",
+        "SYNCH_WAIT",
+        "IN_SYNCH",
+        "SLOW_FILTER_RANGE",
+        "FAST_FILTER_RANGE",
+        "FastTrigBackplaneEna",
+        "CrateID",
+        "SlotID",
+        "ModID",
+        "TrigConfig0",
+        "TrigConfig1",
+        "TrigConfig2",
+        "TrigConfig3",
         "HOST_RT_PRESET",
     }
 
@@ -290,12 +309,16 @@ class DynamicPixieHardwareManager:
                 return True
             elif param_name in self.MODULE_PARAMETERS:
                 readback = px.control.set_module_parameter(param_name, value, module)
-                logger.debug(f"Module param {param_name}: wrote={value}, readback={readback}")
+                logger.debug(
+                    f"Module param {param_name}: wrote={value}, readback={readback}"
+                )
             elif param_name in self.BIT_PARAMETERS:
                 settings = {"channels": [(module, channel)], param_name: value}
                 px.control.change_setting_from_dict(settings, call_pixie=True)
             else:
-                readback = px.control.set_channel_parameter(param_name, value, module, channel)
+                readback = px.control.set_channel_parameter(
+                    param_name, value, module, channel
+                )
                 if readback is not None:
                     # Check if hardware accepted the value
                     try:
@@ -306,7 +329,9 @@ class DynamicPixieHardwareManager:
                                 f"{param_name}: wrote {value} but hardware returned {readback} "
                                 f"on M{module}:Ch{channel}"
                             )
-                            print(f"  WARNING: {param_name} wrote={value} but hardware has {readback}")
+                            print(
+                                f"  WARNING: {param_name} wrote={value} but hardware has {readback}"
+                            )
                     except (ValueError, TypeError):
                         pass
             return True
@@ -388,7 +413,7 @@ class DynamicPixieHardwareManager:
         base_settings.update(current_params)
 
         return base_settings
-    
+
     def _get_current_channel_parameters(self) -> dict[str, any]:
         params = {}
 
@@ -398,7 +423,7 @@ class DynamicPixieHardwareManager:
             for param_name, value in channel_0_params.items():
                 if param_name in [
                     "TRIGGER_THRESHOLD",
-                    "TRIGGER_RISETIME", 
+                    "TRIGGER_RISETIME",
                     "TRIGGER_FLATTOP",
                     "ENERGY_RISETIME",
                     "ENERGY_FLATTOP",
@@ -409,25 +434,25 @@ class DynamicPixieHardwareManager:
 
         return params
 
-
     def _apply_mode_settings(self, settings: dict[str, any]) -> bool:
         if self.dummy_mode:
             logger.info(f"DUMMY MODE: Applying settings: {settings}")
             return True
 
         try:
-            # Debug: log the settings and their types  
+            # Debug: log the settings and their types
             logger.debug(f"Applying mode settings: {settings}")
             for key, value in settings.items():
                 if key != "channels":
                     logger.debug(f"  {key}: {value} (type: {type(value)})")
-                    
+
             px.control.change_setting_from_dict(settings, call_pixie=True)
             logger.debug("Mode settings applied successfully")
             return True
         except Exception as e:
             logger.error(f"Failed to apply mode settings: {e}")
             import traceback
+
             logger.error(f"Full traceback: {traceback.format_exc()}")
             return False
 
@@ -477,20 +502,22 @@ class DynamicPixieHardwareManager:
                 if not self.initialize_system():
                     logger.error("Failed to initialize PIXIE hardware")
                     return False
-            
+
             # Note: trace parameters should already be set from settings file or UI.
             # Only set defaults if no parameters are cached for any channel.
             if not self.state.current_parameters.get(0, {}):
                 try:
-                    logger.info("No cached parameters - setting trace defaults for channel 0")
+                    logger.info(
+                        "No cached parameters - setting trace defaults for channel 0"
+                    )
                     px.control.set_channel_parameter("TRACE_LENGTH", 1000, 0, 0)
                     px.control.set_channel_parameter("TRIGGER_THRESHOLD", 100, 0, 0)
                 except Exception as e:
                     logger.warning(f"Could not configure trace parameters: {e}")
-            
+
             # Start list mode for traces
             px.control.start_list_mode_run()
-            
+
             # Verify it started
             time.sleep(0.5)  # Give it time to start
             try:
@@ -500,7 +527,7 @@ class DynamicPixieHardwareManager:
                     return False
             except Exception as e:
                 logger.warning(f"Could not verify list mode run status: {e}")
-            
+
             logger.info("Traces mode started successfully")
             return True
         except Exception as e:
@@ -565,7 +592,7 @@ class DynamicPixieHardwareManager:
 
         return histograms
 
-    def read_list_mode_data(self) -> list[any]:        
+    def read_list_mode_data(self) -> list[any]:
         if self.dummy_mode or self.state.current_mode not in ["list", "traces"]:
             return []
 
@@ -585,21 +612,23 @@ class DynamicPixieHardwareManager:
             params = {
                 # Read from existing parameter cache
                 "TRIGGER_RISETIME": self.get_parameter("TRIGGER_RISETIME", 0, channel),
-                "TRIGGER_FLATTOP": self.get_parameter("TRIGGER_FLATTOP", 0, channel), 
-                "TRIGGER_THRESHOLD": self.get_parameter("TRIGGER_THRESHOLD", 0, channel),
+                "TRIGGER_FLATTOP": self.get_parameter("TRIGGER_FLATTOP", 0, channel),
+                "TRIGGER_THRESHOLD": self.get_parameter(
+                    "TRIGGER_THRESHOLD", 0, channel
+                ),
                 "ENERGY_RISETIME": self.get_parameter("ENERGY_RISETIME", 0, channel),
                 "ENERGY_FLATTOP": self.get_parameter("ENERGY_FLATTOP", 0, channel),
                 "TAU": self.get_parameter("TAU", 0, channel),
             }
-            
+
             # Filter out None values
             hardware_params = {}
             for key, value in params.items():
                 if value is not None:
                     hardware_params[key] = value
-            
+
             return hardware_params
-            
+
         except Exception as e:
             logger.error(f"Failed to read hardware timing parameters: {e}")
             return {}
@@ -631,9 +660,11 @@ class DynamicPixieHardwareManager:
             return self.get_parameter(param_name, module, channel)
 
         try:
-            raw_value = px.SDK.read_single_channel_parameter(param_name, module, channel, convert_bit_pattern=False)
+            raw_value = px.SDK.read_single_channel_parameter(
+                param_name, module, channel, convert_bit_pattern=False
+            )
             # Convert numpy types to Python types for compatibility
-            if hasattr(raw_value, 'dtype'):  # numpy array/scalar
+            if hasattr(raw_value, "dtype"):  # numpy array/scalar
                 if np.issubdtype(raw_value.dtype, np.floating):
                     return float(raw_value.item())
                 elif np.issubdtype(raw_value.dtype, np.integer):
@@ -704,20 +735,22 @@ class DynamicPixieHardwareManager:
             if not settings_dict or len(settings_dict) == 0:
                 logger.warning("Empty settings dictionary provided")
                 return False
-                
+
             # Extract first module settings (typical case)
-            module_data = settings_dict[0] if isinstance(settings_dict, list) else settings_dict
-            
+            module_data = (
+                settings_dict[0] if isinstance(settings_dict, list) else settings_dict
+            )
+
             if "channel" not in module_data or "input" not in module_data["channel"]:
                 logger.error("Invalid settings dictionary structure")
                 return False
-                
+
             channel_inputs = module_data["channel"]["input"]
-            
+
             # Map from pixie parameter names to our internal names
             param_mapping = {
                 "FastThresh": "TRIGGER_THRESHOLD",
-                "SlowLength": "ENERGY_RISETIME", 
+                "SlowLength": "ENERGY_RISETIME",
                 "SlowGap": "ENERGY_FLATTOP",
                 "FastLength": "TRIGGER_RISETIME",
                 "FastGap": "TRIGGER_FLATTOP",
@@ -729,7 +762,7 @@ class DynamicPixieHardwareManager:
                 "ChanTrigStretch": "ChanTrigStretch",
                 "ExternDelayLen": "ExternDelayLen",
                 "FastTrigBackLen": "FastTrigBackLen",
-                "MultiplicityMaskL": "MultiplicityMaskL", 
+                "MultiplicityMaskL": "MultiplicityMaskL",
                 "MultiplicityMaskH": "MultiplicityMaskH",
                 "BLcut": "BLCUT",
                 "ChanCSRa": "CHAN_CSRA",
@@ -737,57 +770,67 @@ class DynamicPixieHardwareManager:
 
             # Handle polarity from ChanCSRa bit field
             if "ChanCSRa" in channel_inputs:
-                csra_values = channel_inputs["ChanCSRa"] 
+                csra_values = channel_inputs["ChanCSRa"]
                 for channel in range(16):
                     if isinstance(csra_values, list) and len(csra_values) > channel:
                         csra = csra_values[channel]
                         # Bit 0 of ChanCSRa controls polarity (0=positive, 1=negative)
                         polarity_bit = csra & 1
                         polarity_text = "negative" if polarity_bit else "positive"
-                        self.state.current_parameters[0][channel]["Polarity"] = polarity_text
-            
+                        self.state.current_parameters[0][channel]["Polarity"] = (
+                            polarity_text
+                        )
+
             # Initialize parameters for module 0
             if 0 not in self.state.current_parameters:
                 self.state.current_parameters[0] = {}
-                
+
             for channel in range(16):
                 if channel not in self.state.current_parameters[0]:
                     self.state.current_parameters[0][channel] = {}
-                    
+
                 # Load parameters from dictionary
                 for pixie_param, internal_param in param_mapping.items():
                     if pixie_param in channel_inputs:
                         param_values = channel_inputs[pixie_param]
-                        if isinstance(param_values, list) and len(param_values) > channel:
+                        if (
+                            isinstance(param_values, list)
+                            and len(param_values) > channel
+                        ):
                             value = param_values[channel]
-                            
+
                             # Convert special float format for TAU
                             if pixie_param == "PreampTau" and isinstance(value, int):
                                 # Convert IEEE 754 int representation to float
                                 import struct
-                                value = struct.unpack('f', struct.pack('I', value))[0]
-                            
-                            self.state.current_parameters[0][channel][internal_param] = value
-                            
+
+                                value = struct.unpack("f", struct.pack("I", value))[0]
+
+                            self.state.current_parameters[0][channel][
+                                internal_param
+                            ] = value
+
             logger.info("Parameters loaded from dictionary successfully")
             return True
-            
+
         except Exception as e:
             logger.error(f"Failed to load from dictionary: {e}")
             return False
-    
+
     def load_default_settings(self) -> bool:
         try:
             if files is None:
-                logger.warning("Cannot load default settings - importlib_resources not available")
+                logger.warning(
+                    "Cannot load default settings - importlib_resources not available"
+                )
                 return False
-                
+
             data_path = files("pixie16") / "data"
             with data_path.joinpath("default.json").open("r") as f:
                 default_data = json.load(f)
-                
+
             return self.read_from_dictionary(default_data)
-            
+
         except Exception as e:
             logger.error(f"Failed to load default settings: {e}")
             return False
@@ -805,4 +848,3 @@ class DynamicPixieHardwareManager:
 
     def get_state(self) -> HardwareState:
         return self.state
-

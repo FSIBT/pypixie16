@@ -5,13 +5,21 @@ Provides UI for ROI selection and Gaussian peak fitting on energy histograms.
 
 import numpy as np
 from datetime import datetime
-from typing import Dict, List, Tuple, Any
+from typing import Any
 
 from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QGroupBox,
-    QLabel, QPushButton, QComboBox,
-    QCheckBox, QTableWidget, QTableWidgetItem, QHeaderView,
-    QMessageBox
+    QWidget,
+    QVBoxLayout,
+    QHBoxLayout,
+    QGroupBox,
+    QLabel,
+    QPushButton,
+    QComboBox,
+    QCheckBox,
+    QTableWidget,
+    QTableWidgetItem,
+    QHeaderView,
+    QMessageBox,
 )
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 import pyqtgraph as pg
@@ -27,9 +35,14 @@ class ROISelector:
         self.roi_data = []
         self.roi_counter = 1
         self.roi_colors = [
-            (255, 255, 0, 80), (255, 0, 255, 80), (0, 255, 255, 80),
-            (255, 165, 0, 80), (0, 255, 0, 80), (255, 0, 0, 80),
-            (128, 0, 128, 80), (0, 128, 255, 80),
+            (255, 255, 0, 80),
+            (255, 0, 255, 80),
+            (0, 255, 255, 80),
+            (255, 165, 0, 80),
+            (0, 255, 0, 80),
+            (255, 0, 0, 80),
+            (128, 0, 128, 80),
+            (0, 128, 255, 80),
         ]
 
     def add_roi(self, start: float, end: float, name: str = None) -> int:
@@ -39,8 +52,7 @@ class ROISelector:
         color_idx = len(self.roi_regions) % len(self.roi_colors)
         c = self.roi_colors[color_idx]
         region = pg.LinearRegionItem(
-            values=(start, end),
-            brush=pg.mkBrush(*c), pen=pg.mkPen(c[:3], width=2)
+            values=(start, end), brush=pg.mkBrush(*c), pen=pg.mkPen(c[:3], width=2)
         )
         self.plot_widget.addItem(region)
         if self.parent_widget:
@@ -58,7 +70,7 @@ class ROISelector:
         self.roi_data.clear()
         self.roi_counter = 1
 
-    def get_all_rois(self) -> List[Tuple[float, float, str]]:
+    def get_all_rois(self) -> list[tuple[float, float, str]]:
         out = []
         for i, (_, _, name) in enumerate(self.roi_data):
             if 0 <= i < len(self.roi_regions):
@@ -70,6 +82,7 @@ class ROISelector:
 # ═══════════════════════════════════════════════════════════════════════
 # Results table
 # ═══════════════════════════════════════════════════════════════════════
+
 
 class FWHMResultsTable(QTableWidget):
     def __init__(self):
@@ -86,15 +99,30 @@ class FWHMResultsTable(QTableWidget):
     def _update_headers(self):
         u = self._units
         headers = [
-            "Ch", "ROI",
-            f"Mean ({u})", f"FWHM ({u})",
-            "Net Area", "Signif.", "chi-sq",
+            "Ch",
+            "ROI",
+            f"Mean ({u})",
+            f"FWHM ({u})",
+            "Net Area",
+            "Signif.",
+            "chi-sq",
         ]
         self.setColumnCount(len(headers))
         self.setHorizontalHeaderLabels(headers)
 
-    def add_peak(self, ch, roi_name, mean, mean_err, fwhm, fwhm_err,
-                 net_area, area_err, significance, redchi):
+    def add_peak(
+        self,
+        ch,
+        roi_name,
+        mean,
+        mean_err,
+        fwhm,
+        fwhm_err,
+        net_area,
+        area_err,
+        significance,
+        redchi,
+    ):
         row = self.rowCount()
         self.insertRow(row)
 
@@ -104,8 +132,10 @@ class FWHMResultsTable(QTableWidget):
             return f"{v:.2f}"
 
         items = [
-            str(ch), roi_name,
-            _ve(mean, mean_err), _ve(fwhm, fwhm_err),
+            str(ch),
+            roi_name,
+            _ve(mean, mean_err),
+            _ve(fwhm, fwhm_err),
             _ve(net_area, area_err),
             f"{significance:.1f}\u03c3" if significance else "-",
             f"{redchi:.3f}" if redchi is not None else "-",
@@ -122,6 +152,7 @@ class FWHMResultsTable(QTableWidget):
 # ═══════════════════════════════════════════════════════════════════════
 # Main widget
 # ═══════════════════════════════════════════════════════════════════════
+
 
 class FWHMAnalysisWidget(QWidget):
     analysis_completed = pyqtSignal(list)
@@ -158,7 +189,9 @@ class FWHMAnalysisWidget(QWidget):
         row = QHBoxLayout()
         self.add_roi_btn = QPushButton("Add ROI")
         self.add_roi_btn.setToolTip("Places a draggable highlight on the spectrum.")
-        self.add_roi_btn.setStyleSheet("QPushButton { background-color: #4CAF50; color: white; }")
+        self.add_roi_btn.setStyleSheet(
+            "QPushButton { background-color: #4CAF50; color: white; }"
+        )
         row.addWidget(self.add_roi_btn)
         self.clear_roi_btn = QPushButton("Clear All")
         row.addWidget(self.clear_roi_btn)
@@ -179,7 +212,8 @@ class FWHMAnalysisWidget(QWidget):
         self.auto_update_check = QCheckBox("Auto-refit")
         self.auto_update_check.setToolTip(
             "Re-runs the fit every 2 s during live acquisition.\n"
-            "The fit improves as the histogram accumulates counts.")
+            "The fit improves as the histogram accumulates counts."
+        )
         layout.addWidget(self.auto_update_check)
         layout.addStretch()
         layout.addWidget(QLabel("Bkg:"))
@@ -219,8 +253,10 @@ class FWHMAnalysisWidget(QWidget):
 
     def connect_to_plotter(self, spectrum_plotter):
         self.spectrum_plotter = spectrum_plotter
-        if hasattr(spectrum_plotter, 'plot_widget'):
-            self.roi_selector = ROISelector(spectrum_plotter.plot_widget, parent_widget=self)
+        if hasattr(spectrum_plotter, "plot_widget"):
+            self.roi_selector = ROISelector(
+                spectrum_plotter.plot_widget, parent_widget=self
+            )
         self.update_roi_status()
 
     # ── ROI management ───────────────────────────────────────────────
@@ -229,7 +265,7 @@ class FWHMAnalysisWidget(QWidget):
         if not self.roi_selector:
             QMessageBox.warning(self, "No Plot", "No spectrum plot connected")
             return
-        if self.spectrum_plotter and hasattr(self.spectrum_plotter, 'plot_widget'):
+        if self.spectrum_plotter and hasattr(self.spectrum_plotter, "plot_widget"):
             vr = self.spectrum_plotter.plot_widget.getViewBox().viewRange()[0]
             span = vr[1] - vr[0]
             self.roi_selector.add_roi(vr[0] + span * 0.33, vr[0] + span * 0.66)
@@ -254,7 +290,8 @@ class FWHMAnalysisWidget(QWidget):
             self.roi_status_label.setText("No ROIs — click 'Add ROI'")
         else:
             self.roi_status_label.setText(
-                "  ".join(f"{n}: {s:.0f}\u2013{e:.0f}" for s, e, n in rois))
+                "  ".join(f"{n}: {s:.0f}\u2013{e:.0f}" for s, e, n in rois)
+            )
 
     # ── Coordinate helpers ───────────────────────────────────────────
 
@@ -264,17 +301,17 @@ class FWHMAnalysisWidget(QWidget):
 
     # ── Data retrieval ───────────────────────────────────────────────
 
-    def get_current_spectrum_data(self) -> Dict[int, np.ndarray]:
+    def get_current_spectrum_data(self) -> dict[int, np.ndarray]:
         if not self.spectrum_plotter:
             return {}
-        if hasattr(self.spectrum_plotter, 'get_histogram_data'):
+        if hasattr(self.spectrum_plotter, "get_histogram_data"):
             return self.spectrum_plotter.get_histogram_data()
         data = {}
-        if hasattr(self.spectrum_plotter, 'energy_data'):
+        if hasattr(self.spectrum_plotter, "energy_data"):
             for ch, deq in self.spectrum_plotter.energy_data.items():
                 if len(deq) > 0:
-                    er = getattr(self.spectrum_plotter, 'energy_range', (0, 65535))
-                    nb = getattr(self.spectrum_plotter, 'bins', 4096)
+                    er = getattr(self.spectrum_plotter, "energy_range", (0, 65535))
+                    nb = getattr(self.spectrum_plotter, "bins", 4096)
                     hist, _ = np.histogram(list(deq), bins=nb, range=er)
                     data[ch] = hist
         return data
@@ -294,10 +331,10 @@ class FWHMAnalysisWidget(QWidget):
                 self.stats_label.setText("No ROIs defined")
                 return
 
-            erange = getattr(self.spectrum_plotter, 'energy_range', (0, 4096))
-            nbins = getattr(self.spectrum_plotter, 'bins', 1000)
+            erange = getattr(self.spectrum_plotter, "energy_range", (0, 4096))
+            nbins = getattr(self.spectrum_plotter, "bins", 1000)
             bw = (erange[1] - erange[0]) / nbins
-            bin_centers = np.linspace(erange[0] + bw/2, erange[1] - bw/2, nbins)
+            bin_centers = np.linspace(erange[0] + bw / 2, erange[1] - bw / 2, nbins)
 
             self.current_results.clear()
             self.results_table.clear_results()
@@ -318,18 +355,46 @@ class FWHMAnalysisWidget(QWidget):
 
                         for pi in range(len(result.peak_centers)):
                             ctr_bin = result.peak_centers[pi]
-                            ctr_err = result.center_errors[pi] if pi < len(result.center_errors) else 0
-                            sigma = result.peak_sigmas[pi] if pi < len(result.peak_sigmas) else 0
-                            sig_err = result.sigma_errors[pi] if pi < len(result.sigma_errors) else 0
+                            ctr_err = (
+                                result.center_errors[pi]
+                                if pi < len(result.center_errors)
+                                else 0
+                            )
+                            sigma = (
+                                result.peak_sigmas[pi]
+                                if pi < len(result.peak_sigmas)
+                                else 0
+                            )
+                            sig_err = (
+                                result.sigma_errors[pi]
+                                if pi < len(result.sigma_errors)
+                                else 0
+                            )
                             fwhm_bins = sigma * 2.355
                             fwhm_err_bins = sig_err * 2.355
-                            area_err = result.amplitude_errors[pi] if pi < len(result.amplitude_errors) else 0
-                            net_area = result.peak_areas_net[pi] if pi < len(result.peak_areas_net) else (
-                                result.peak_areas[pi] if pi < len(result.peak_areas) else 0)
-                            signif = result.peak_significances[pi] if pi < len(result.peak_significances) else 0
+                            area_err = (
+                                result.amplitude_errors[pi]
+                                if pi < len(result.amplitude_errors)
+                                else 0
+                            )
+                            net_area = (
+                                result.peak_areas_net[pi]
+                                if pi < len(result.peak_areas_net)
+                                else (
+                                    result.peak_areas[pi]
+                                    if pi < len(result.peak_areas)
+                                    else 0
+                                )
+                            )
+                            signif = (
+                                result.peak_significances[pi]
+                                if pi < len(result.peak_significances)
+                                else 0
+                            )
 
                             self.results_table.add_peak(
-                                ch, roi_name,
+                                ch,
+                                roi_name,
                                 mean=ctr_bin,
                                 mean_err=ctr_err,
                                 fwhm=fwhm_bins,
@@ -346,18 +411,23 @@ class FWHMAnalysisWidget(QWidget):
 
                     self.current_results.extend(results)
 
-            self.stats_label.setText(f"{n_peaks} peak(s) fitted" if n_peaks else "No peaks found")
+            self.stats_label.setText(
+                f"{n_peaks} peak(s) fitted" if n_peaks else "No peaks found"
+            )
             self.analysis_completed.emit(self.current_results)
 
         except Exception as e:
             self.stats_label.setText(f"Error: {e}")
             import traceback
+
             traceback.print_exc()
 
     # ── Plot overlay ─────────────────────────────────────────────────
 
     def _plot_fit_overlay(self, result, bin_centers):
-        if not self.spectrum_plotter or not hasattr(self.spectrum_plotter, 'plot_widget'):
+        if not self.spectrum_plotter or not hasattr(
+            self.spectrum_plotter, "plot_widget"
+        ):
             return
         pw = self.spectrum_plotter.plot_widget
         bc = np.arange(len(bin_centers))
@@ -365,10 +435,18 @@ class FWHMAnalysisWidget(QWidget):
         for center, sigma, amplitude in zip(
             result.peak_centers, result.peak_sigmas, result.peak_amplitudes
         ):
-            xb = np.linspace(max(0, center - 4*sigma), min(len(bin_centers)-1, center + 4*sigma), 200)
-            yg = (amplitude / (sigma * np.sqrt(2 * np.pi))) * np.exp(-0.5 * ((xb - center) / sigma) ** 2)
+            xb = np.linspace(
+                max(0, center - 4 * sigma),
+                min(len(bin_centers) - 1, center + 4 * sigma),
+                200,
+            )
+            yg = (amplitude / (sigma * np.sqrt(2 * np.pi))) * np.exp(
+                -0.5 * ((xb - center) / sigma) ** 2
+            )
             xe = np.interp(xb, bc, bin_centers)
-            pen = pg.mkPen(color=(255, 0, 0, 180), width=2, style=pg.QtCore.Qt.PenStyle.DashLine)
+            pen = pg.mkPen(
+                color=(255, 0, 0, 180), width=2, style=pg.QtCore.Qt.PenStyle.DashLine
+            )
             curve = pg.PlotCurveItem(xe, yg, pen=pen)
             pw.addItem(curve)
             self._fit_plot_items.append(curve)
@@ -383,7 +461,9 @@ class FWHMAnalysisWidget(QWidget):
         for center, sigma, amplitude in zip(
             result.peak_centers, result.peak_sigmas, result.peak_amplitudes
         ):
-            total += (amplitude / (sigma * np.sqrt(2 * np.pi))) * np.exp(-0.5 * ((xb - center) / sigma) ** 2)
+            total += (amplitude / (sigma * np.sqrt(2 * np.pi))) * np.exp(
+                -0.5 * ((xb - center) / sigma) ** 2
+            )
         xe = np.interp(xb, bc, bin_centers)
         pen = pg.mkPen(color=(0, 255, 0, 200), width=2)
         curve = pg.PlotCurveItem(xe, total, pen=pen)
@@ -393,7 +473,7 @@ class FWHMAnalysisWidget(QWidget):
     # ── Cleanup ──────────────────────────────────────────────────────
 
     def _clear_fit_plots(self):
-        if self.spectrum_plotter and hasattr(self.spectrum_plotter, 'plot_widget'):
+        if self.spectrum_plotter and hasattr(self.spectrum_plotter, "plot_widget"):
             for item in self._fit_plot_items:
                 try:
                     self.spectrum_plotter.plot_widget.removeItem(item)
@@ -421,40 +501,55 @@ class FWHMAnalysisWidget(QWidget):
             return
         try:
             from .data_manager import DataSaver, DataSettingsManager
+
             saver = DataSaver(DataSettingsManager())
             success = saver.save_fwhm_analysis_data(
                 self.get_analysis_data(),
-                {'instrument': 'pixie16', 'analysis_type': 'fwhm_peak_analysis',
-                 'data_source': 'list_mode_histogram'},
-                parent=self)
+                {
+                    "instrument": "pixie16",
+                    "analysis_type": "fwhm_peak_analysis",
+                    "data_source": "list_mode_histogram",
+                },
+                parent=self,
+            )
             if success:
-                if QMessageBox.question(
-                    self, "Saved", "Clear results?",
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-                ) == QMessageBox.StandardButton.Yes:
+                if (
+                    QMessageBox.question(
+                        self,
+                        "Saved",
+                        "Clear results?",
+                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    )
+                    == QMessageBox.StandardButton.Yes
+                ):
                     self.clear_results()
         except Exception as e:
             QMessageBox.critical(self, "Export Error", str(e))
 
-    def get_analysis_data(self) -> Dict[str, Any]:
+    def get_analysis_data(self) -> dict[str, Any]:
         peaks = []
         for r in self.current_results:
             for i in range(len(r.peak_centers)):
-                peaks.append({
-                    'channel': r.channel,
-                    'roi_start': r.roi_start, 'roi_end': r.roi_end,
-                    'mean_bin': r.peak_centers[i],
-                    'fwhm_bins': r.peak_fwhms[i] if i < len(r.peak_fwhms) else None,
-                    'area': r.peak_areas[i] if i < len(r.peak_areas) else None,
-                    'net_area': r.peak_areas_net[i] if i < len(r.peak_areas_net) else None,
-                    'reduced_chi2': r.reduced_chi2,
-                    'units': 'bins',
-                    'timestamp': r.timestamp.isoformat() if r.timestamp else None,
-                })
+                peaks.append(
+                    {
+                        "channel": r.channel,
+                        "roi_start": r.roi_start,
+                        "roi_end": r.roi_end,
+                        "mean_bin": r.peak_centers[i],
+                        "fwhm_bins": r.peak_fwhms[i] if i < len(r.peak_fwhms) else None,
+                        "area": r.peak_areas[i] if i < len(r.peak_areas) else None,
+                        "net_area": r.peak_areas_net[i]
+                        if i < len(r.peak_areas_net)
+                        else None,
+                        "reduced_chi2": r.reduced_chi2,
+                        "units": "bins",
+                        "timestamp": r.timestamp.isoformat() if r.timestamp else None,
+                    }
+                )
         return {
-            'fwhm_results': peaks,
-            'analysis_parameters': {
-                'background_model': self.bg_combo.currentText(),
+            "fwhm_results": peaks,
+            "analysis_parameters": {
+                "background_model": self.bg_combo.currentText(),
             },
-            'rois': self.roi_selector.get_all_rois() if self.roi_selector else [],
+            "rois": self.roi_selector.get_all_rois() if self.roi_selector else [],
         }

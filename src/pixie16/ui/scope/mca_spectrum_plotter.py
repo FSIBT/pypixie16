@@ -96,7 +96,9 @@ class MCASpectrumPlotter(QWidget):
         self.plot_widget.addLegend()
 
         self.plot_widget.setBackground("w")
-        self.plot_widget.getViewBox().sigRangeChangedManually.connect(self._on_user_zoom)
+        self.plot_widget.getViewBox().sigRangeChangedManually.connect(
+            self._on_user_zoom
+        )
 
         # Set log scale by default
         self.plot_widget.setLogMode(False, True)
@@ -537,9 +539,11 @@ class MCASpectrumPlotter(QWidget):
         try:
             # Remove existing legend
             if self.plot_widget.plotItem.legend is not None:
-                self.plot_widget.plotItem.legend.scene().removeItem(self.plot_widget.plotItem.legend)
+                self.plot_widget.plotItem.legend.scene().removeItem(
+                    self.plot_widget.plotItem.legend
+                )
                 self.plot_widget.plotItem.legend = None
-            
+
             # Create new legend and add only displayed channels
             self.plot_widget.addLegend()
             for channel in self.display_channels:

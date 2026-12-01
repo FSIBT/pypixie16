@@ -47,7 +47,11 @@ from pixie16.ui.scope.mca_spectrum_plotter import MCASpectrumPlotter
 from pixie16.ui.scope.traces_plotter import TracesPlotter
 from pixie16.ui.scope.channel_controls import ChannelDisplayControls
 from pixie16.ui.scope.parameter_controls import ParameterControls
-from pixie16.ui.scope.data_manager import DataStoragePanel, DataSaver, DataSettingsManager
+from pixie16.ui.scope.data_manager import (
+    DataStoragePanel,
+    DataSaver,
+    DataSettingsManager,
+)
 from pixie16.ui.scope.auto_save_buffer import AutoSaveBufferService
 from pixie16.ui.scope.hardware_manager import DynamicPixieHardwareManager
 from pixie16.ui.scope.parameter_validation import PixieParameterValidator
@@ -123,13 +127,13 @@ class PixieScopeApp(QMainWindow):
         self.setup_signal_handlers()
 
         self.is_remote_desktop = (
-            os.environ.get('NXSESSIONID') is not None or
-            'nomachine' in os.environ.get('NX_CLIENT', '').lower()
+            os.environ.get("NXSESSIONID") is not None
+            or "nomachine" in os.environ.get("NX_CLIENT", "").lower()
         )
-        
+
         if self.is_remote_desktop:
             print("Remote desktop detected - using performance optimized timers")
-        
+
         self.dummy_mode = dummy_mode
         self.physical_slot = physical_slot
 
@@ -236,7 +240,9 @@ class PixieScopeApp(QMainWindow):
 
         # Initialize with List Mode (TracesPlotter) by default
         if 6 not in self.channel_numbers:
-            print(f"WARNING: Channel 6 not in enabled channels {self.channel_numbers}, adding it...")
+            print(
+                f"WARNING: Channel 6 not in enabled channels {self.channel_numbers}, adding it..."
+            )
             self.channel_numbers = list(self.channel_numbers) + [6]
 
         self.spectrum_tab = TracesPlotter(
@@ -246,15 +252,19 @@ class PixieScopeApp(QMainWindow):
         )
         self.spectrum_tab.parameter_changed.connect(self.handle_traces_parameter_change)
         if hasattr(self.spectrum_tab, "request_right_panel_swap"):
-            self.spectrum_tab.request_right_panel_swap.connect(self.swap_right_panel_controls)
+            self.spectrum_tab.request_right_panel_swap.connect(
+                self.swap_right_panel_controls
+            )
         self.left_layout.addWidget(self.spectrum_tab)
 
         # Right side - controls
         right_widget = QWidget()
-        self.right_layout = QVBoxLayout(right_widget)  # *** Store as self.right_layout ***
+        self.right_layout = QVBoxLayout(
+            right_widget
+        )  # *** Store as self.right_layout ***
         self.right_layout.setContentsMargins(5, 5, 5, 5)
         self.right_layout.setSpacing(5)
-        
+
         # Binary loader
         self.binary_loader = BinaryFileLoader(parent_scope=self)
         self.binary_loader.replay_stopped.connect(self._on_replay_stopped)
@@ -262,20 +272,20 @@ class PixieScopeApp(QMainWindow):
             QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
         )
         self.right_layout.addWidget(self.binary_loader)
-        
+
         # default controls (channel + parameter controls)
         self.default_controls_widget = QWidget()
         default_controls_layout = QVBoxLayout()
         default_controls_layout.setContentsMargins(0, 0, 0, 0)
         default_controls_layout.setSpacing(5)
-        
+
         # Channel controls
         self.channel_controls = ChannelDisplayControls(
             channels=[(0, ch) for ch in self.channel_numbers], title="Channels"
         )
         self.channel_controls.channels_changed.connect(self.update_display_channels)
         default_controls_layout.addWidget(self.channel_controls)
-        
+
         # Parameter controls
         self.parameter_controls = ParameterControls(
             initial_module=0,
@@ -284,33 +294,41 @@ class PixieScopeApp(QMainWindow):
         )
         self.parameter_controls.parameter_changed.connect(self.apply_all_parameters)
         self.parameter_controls.status_message.connect(self.update_info_bar)
-        self.parameter_controls.request_read_hardware.connect(self.read_parameters_from_hardware)
-        self.parameter_controls.load_default_btn.clicked.connect(self.load_default_settings)
-        self.parameter_controls.load_dict_btn.clicked.connect(self.load_settings_from_file)
+        self.parameter_controls.request_read_hardware.connect(
+            self.read_parameters_from_hardware
+        )
+        self.parameter_controls.load_default_btn.clicked.connect(
+            self.load_default_settings
+        )
+        self.parameter_controls.load_dict_btn.clicked.connect(
+            self.load_settings_from_file
+        )
         default_controls_layout.addWidget(self.parameter_controls)
-        
+
         # Data storage manager (not in UI panel)
         self.data_storage_manager = DataSettingsManager()
-        
+
         # Initialize data saver
         self.data_saver = DataSaver(self.data_storage_manager)
-        
+
         # Initialize auto-save buffer service
         self.auto_save_service = AutoSaveBufferService(self.data_storage_manager, self)
-        self.auto_save_service.cache_status_changed.connect(self.on_cache_status_changed)
+        self.auto_save_service.cache_status_changed.connect(
+            self.on_cache_status_changed
+        )
         self.auto_save_service.data_auto_saved.connect(self.on_data_auto_saved)
-        
+
         # Register initial data sources and start auto-save
         self.register_data_sources()
         self.auto_save_service.start_service()
-        
+
         default_controls_layout.addStretch()
         self.default_controls_widget.setLayout(default_controls_layout)
-        
+
         self.right_layout.addWidget(self.default_controls_widget)
-        
+
         self.custom_controls_widget = None
-        
+
         # Set sizes
         left_widget.setMinimumWidth(400)
         right_widget.setMinimumWidth(320)
@@ -321,12 +339,12 @@ class PixieScopeApp(QMainWindow):
         main_splitter.setStretchFactor(0, 1)  # left (plots) gets all extra space
         main_splitter.setStretchFactor(1, 0)  # right (controls) stays compact
         main_splitter.setSizes([int(window_width * 0.72), int(window_width * 0.28)])
-        
+
         # Main layout
         main_layout = QVBoxLayout()
         main_layout.setContentsMargins(5, 5, 5, 5)
         main_layout.addWidget(main_splitter)
-        
+
         # Info bar
         mode_status = "DUMMY MODE - " if self.dummy_mode else ""
         self.info_bar = QLabel(
@@ -334,7 +352,7 @@ class PixieScopeApp(QMainWindow):
         )
         self.info_bar.setMaximumHeight(25)
         main_layout.addWidget(self.info_bar)
-        
+
         main_widget.setLayout(main_layout)
 
     def create_control_panel(self):
@@ -365,7 +383,7 @@ class PixieScopeApp(QMainWindow):
         self.clear_btn = QPushButton("Clear")
         self.clear_btn.clicked.connect(self.clear_data)
         top_layout.addWidget(self.clear_btn)
-        
+
         # Clear cache button
         self.clear_cache_btn = QPushButton("Clear Cache")
         self.clear_cache_btn.clicked.connect(self.clear_cache_data)
@@ -376,8 +394,8 @@ class PixieScopeApp(QMainWindow):
         self.save_data_btn = QPushButton("Save Data")
         self.save_data_btn.clicked.connect(self.save_current_data)
         top_layout.addWidget(self.save_data_btn)
-        
-        # Save settings button  
+
+        # Save settings button
         self.save_settings_btn = QPushButton("Save Settings")
         self.save_settings_btn.clicked.connect(self.open_save_settings_dialog)
         top_layout.addWidget(self.save_settings_btn)
@@ -399,7 +417,7 @@ class PixieScopeApp(QMainWindow):
         layout.addLayout(status_layout)
         group.setLayout(layout)
         return group
-    
+
     def swap_right_panel_controls(self, custom_widget):
         try:
             # Remove current custom widget if exists
@@ -407,7 +425,7 @@ class PixieScopeApp(QMainWindow):
                 self.right_layout.removeWidget(self.custom_controls_widget)
                 self.custom_controls_widget.setParent(None)
                 self.custom_controls_widget = None
-            
+
             if custom_widget is None:
                 # Restore default controls
                 if not self.default_controls_widget.parent():
@@ -419,26 +437,32 @@ class PixieScopeApp(QMainWindow):
                 self.right_layout.addWidget(custom_widget)
                 custom_widget.setVisible(True)
                 self.custom_controls_widget = custom_widget
-                print(f"swap_right_panel_controls: Added custom widget, visible={custom_widget.isVisible()}, parent={custom_widget.parent()}")
-            
+                print(
+                    f"swap_right_panel_controls: Added custom widget, visible={custom_widget.isVisible()}, parent={custom_widget.parent()}"
+                )
+
         except Exception as e:
             print(f"Error swapping right panel controls: {e}")
             import traceback
+
             traceback.print_exc()
 
     def on_mode_changed(self, mode_text):
         if self.is_acquiring:
             self.stop_acquisition()
-        
+
         old_mode = self.current_mode
         self.current_mode = mode_text.lower().replace(" ", "_")
-        
+
         # Clean up old spectrum tab
         if hasattr(self, "spectrum_tab") and self.spectrum_tab:
             # Stop all timers before removing widget
             if hasattr(self.spectrum_tab, "stop_live_updates"):
                 self.spectrum_tab.stop_live_updates()
-            if hasattr(self.spectrum_tab, "update_timer") and self.spectrum_tab.update_timer:
+            if (
+                hasattr(self.spectrum_tab, "update_timer")
+                and self.spectrum_tab.update_timer
+            ):
                 self.spectrum_tab.update_timer.stop()
 
             if hasattr(self.spectrum_tab, "request_right_panel_swap"):
@@ -460,7 +484,7 @@ class PixieScopeApp(QMainWindow):
             self.spectrum_tab.setParent(None)
             self.spectrum_tab.deleteLater()
             self.spectrum_tab = None
-        
+
         # Create new spectrum tab
         if self.current_mode == "mca_mode":
             self.spectrum_tab = MCASpectrumPlotter(
@@ -469,23 +493,31 @@ class PixieScopeApp(QMainWindow):
         elif self.current_mode == "list_mode":
             # Ensure channel 6 is included for debugging
             if 6 not in self.channel_numbers:
-                print(f"WARNING: Channel 6 not in enabled channels {self.channel_numbers}, adding it...")
+                print(
+                    f"WARNING: Channel 6 not in enabled channels {self.channel_numbers}, adding it..."
+                )
                 self.channel_numbers = list(self.channel_numbers) + [6]
-                
+
             self.spectrum_tab = TracesPlotter(
                 channels=self.channel_numbers,
                 title="PIXIE-16 List Mode",
                 hardware_manager=self.pixie_hw,
             )
-            
+
             # Connect parameter changes from traces plotter
-            self.spectrum_tab.parameter_changed.connect(self.handle_traces_parameter_change)
-            
+            self.spectrum_tab.parameter_changed.connect(
+                self.handle_traces_parameter_change
+            )
+
             # Connect right-panel swap signal
             if hasattr(self.spectrum_tab, "request_right_panel_swap"):
-                self.spectrum_tab.request_right_panel_swap.connect(self.swap_right_panel_controls)
-                print("PixieScopeApp: Connected right-panel swap signal from TracesPlotter")
-        
+                self.spectrum_tab.request_right_panel_swap.connect(
+                    self.swap_right_panel_controls
+                )
+                print(
+                    "PixieScopeApp: Connected right-panel swap signal from TracesPlotter"
+                )
+
         self.left_layout.addWidget(self.spectrum_tab)
         self.info_bar.setText(f"Mode changed: {old_mode} → {self.current_mode}")
 
@@ -510,11 +542,11 @@ class PixieScopeApp(QMainWindow):
         if self.is_acquiring:
             print("Start acquisition called but already acquiring - ignoring")
             return
-        
+
         # Disable both buttons immediately to prevent race conditions
         self.start_btn.setEnabled(False)
         self.stop_btn.setEnabled(False)
-        
+
         try:
             success = False
 
@@ -638,17 +670,16 @@ class PixieScopeApp(QMainWindow):
             traceback.print_exc()
             return False
 
-
     def read_histogram_data(self):
         try:
             # Periodic garbage collection for memory management
-            if not hasattr(self, '_histogram_gc_counter'):
+            if not hasattr(self, "_histogram_gc_counter"):
                 self._histogram_gc_counter = 0
             self._histogram_gc_counter += 1
-            
+
             if self._histogram_gc_counter % 10 == 0:  # Every 10 calls (~20-50 seconds)
                 gc.collect()
-                
+
             # Read histograms from hardware
             histograms = self.pixie_hw.read_histograms()
 
@@ -686,13 +717,13 @@ class PixieScopeApp(QMainWindow):
 
         try:
             # Periodic garbage collection for memory management (more frequent in list mode)
-            if not hasattr(self, '_fifo_gc_counter'):
+            if not hasattr(self, "_fifo_gc_counter"):
                 self._fifo_gc_counter = 0
             self._fifo_gc_counter += 1
-            
+
             if self._fifo_gc_counter % 20 == 0:  # Every 20 calls (~1-4 seconds)
                 gc.collect()
-                
+
             # Read data with debugging
             data_list = self.pixie_hw.read_list_mode_data()
 
@@ -714,7 +745,7 @@ class PixieScopeApp(QMainWindow):
             for data in data_list:
                 if len(data) > 0:
                     self.live_reader.add_data(data)
-                    #print(f"List Mode: Fed {len(data)} words to live reader")
+                    # print(f"List Mode: Fed {len(data)} words to live reader")
 
         except Exception as e:
             print(f"Error reading PIXIE FIFO: {e}")
@@ -730,12 +761,14 @@ class PixieScopeApp(QMainWindow):
                 if hasattr(self.spectrum_tab, "add_event"):
                     # Feed to histogram tab
                     self.spectrum_tab.add_event(event)
-                    
+
                 # If trace data is available, also feed to traces tab
                 trace = getattr(event, "trace", None)
-                if trace is not None and hasattr(self.spectrum_tab, "add_event_with_trace"):
+                if trace is not None and hasattr(
+                    self.spectrum_tab, "add_event_with_trace"
+                ):
                     self.spectrum_tab.add_event_with_trace(event, trace)
-                
+
                 # Fallback for older spectrum plotters
                 elif hasattr(self.spectrum_tab, "add_energy_event"):
                     self.spectrum_tab.add_energy_event(channel, energy)
@@ -747,11 +780,10 @@ class PixieScopeApp(QMainWindow):
         except Exception as e:
             print(f"Error processing list mode event: {e}")
 
-
     def stop_acquisition(self):
         if self.shutdown_in_progress:
             return
-            
+
         # Prevent race conditions from rapid button clicking
         if not self.is_acquiring:
             print("Stop acquisition called but not acquiring - ignoring")
@@ -792,11 +824,11 @@ class PixieScopeApp(QMainWindow):
                     pass  # Widget already deleted
 
             if self.current_mode == "list_mode":
-                if hasattr(self.spectrum_tab, 'restore_current_sidebar'):
+                if hasattr(self.spectrum_tab, "restore_current_sidebar"):
                     self.spectrum_tab.restore_current_sidebar()
                 else:
                     self.swap_right_panel_controls(None)
-            
+
             self.is_acquiring = False
 
             # Stop data source
@@ -882,49 +914,56 @@ class PixieScopeApp(QMainWindow):
 
         except Exception as e:
             print(f"Error clearing data: {e}")
-            
+
     def clear_cache_data(self):
         try:
             # Get cache info first
-            if hasattr(self, 'auto_save_service'):
+            if hasattr(self, "auto_save_service"):
                 cache_info = self.auto_save_service.get_cache_info()
-                cache_size_mb = cache_info.get('cache_size_mb', 0)
-                cached_files = cache_info.get('cached_files', 0)
-                
+                cache_size_mb = cache_info.get("cache_size_mb", 0)
+                cached_files = cache_info.get("cached_files", 0)
+
                 # Show confirmation dialog
                 reply = QMessageBox.question(
-                    self, 
-                    "Clear Cache?", 
+                    self,
+                    "Clear Cache?",
                     f"This will permanently delete:\n\n"
                     f"• {cached_files} cached files\n"
                     f"• {cache_size_mb:.1f} MB of auto-saved data\n"
                     f"• All buffer overflow statistics\n\n"
                     f"This cannot be undone. Continue?",
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                    QMessageBox.StandardButton.No
+                    QMessageBox.StandardButton.No,
                 )
-                
+
                 if reply == QMessageBox.StandardButton.Yes:
                     # Clear the cache
                     cache_dir = self.auto_save_service.cache_manager.cache_dir
                     import shutil
+
                     if cache_dir.exists():
                         shutil.rmtree(cache_dir)
                         cache_dir.mkdir(parents=True, exist_ok=True)
-                    
+
                     # Reset cache manager state
                     self.auto_save_service.cache_manager.access_times.clear()
-                    
+
                     # Update info bar
                     mode_status = "DUMMY MODE - " if self.dummy_mode else ""
-                    self.info_bar.setText(f"{mode_status}Auto-save cache cleared ({cache_size_mb:.1f}MB freed)")
-                    
-                    print(f"Cache cleared: {cached_files} files, {cache_size_mb:.1f}MB freed")
+                    self.info_bar.setText(
+                        f"{mode_status}Auto-save cache cleared ({cache_size_mb:.1f}MB freed)"
+                    )
+
+                    print(
+                        f"Cache cleared: {cached_files} files, {cache_size_mb:.1f}MB freed"
+                    )
                 else:
                     self.info_bar.setText("Cache clear cancelled")
             else:
-                QMessageBox.warning(self, "Cache Not Available", "Auto-save service not running")
-                
+                QMessageBox.warning(
+                    self, "Cache Not Available", "Auto-save service not running"
+                )
+
         except Exception as e:
             error_msg = f"Error clearing cache: {str(e)}"
             print(error_msg)
@@ -957,28 +996,34 @@ class PixieScopeApp(QMainWindow):
     # Conversion: None = direct copy, otherwise a callable (value) -> plotter value.
     _PARAM_TO_PLOTTER = {
         "TRIGGER_THRESHOLD": ("fast_threshold", None),
-        "TRIGGER_RISETIME": ("fast_L", lambda v: int(round(v / 0.01))),  # μs → FPGA ticks
-        "TRIGGER_FLATTOP": ("fast_G", lambda v: int(round(v / 0.01))),   # μs → FPGA ticks
-        "ENERGY_RISETIME": ("energy_L", lambda v: int(round(v / 0.01))), # μs → steps
+        "TRIGGER_RISETIME": (
+            "fast_L",
+            lambda v: int(round(v / 0.01)),
+        ),  # μs → FPGA ticks
+        "TRIGGER_FLATTOP": (
+            "fast_G",
+            lambda v: int(round(v / 0.01)),
+        ),  # μs → FPGA ticks
+        "ENERGY_RISETIME": ("energy_L", lambda v: int(round(v / 0.01))),  # μs → steps
         "ENERGY_FLATTOP": ("energy_G", lambda v: int(round(v / 0.01))),  # μs → steps
-        "TAU": ("decay_ns", lambda v: v * 1000),                         # μs → ns
-        "EMIN": ("energy_P", None),                                      # peak sample
-        "CFDDelay": ("CFD_delay", None),                                 # FPGA ticks
-        "CFDThresh": ("CFD_threshold", None),                            # ADC units
-        "ENERGY_L": ("energy_L", None),                                  # UI-only, direct FPGA steps
-        "ENERGY_G": ("energy_G", None),                                  # UI-only, direct FPGA steps
+        "TAU": ("decay_ns", lambda v: v * 1000),  # μs → ns
+        "EMIN": ("energy_P", None),  # peak sample
+        "CFDDelay": ("CFD_delay", None),  # FPGA ticks
+        "CFDThresh": ("CFD_threshold", None),  # ADC units
+        "ENERGY_L": ("energy_L", None),  # UI-only, direct FPGA steps
+        "ENERGY_G": ("energy_G", None),  # UI-only, direct FPGA steps
     }
 
     def apply_all_parameters(self, param_name, value, module, channel):
         """Called for each parameter from Apply to Channel. Batches via a timer."""
         # Accumulate parameters to apply
-        if not hasattr(self, '_pending_params'):
+        if not hasattr(self, "_pending_params"):
             self._pending_params = []
 
         self._pending_params.append((param_name, value, module, channel))
 
         # Debounce: schedule the actual apply after all signals have been emitted
-        if not hasattr(self, '_apply_timer') or self._apply_timer is None:
+        if not hasattr(self, "_apply_timer") or self._apply_timer is None:
             self._apply_timer = QTimer(self)
             self._apply_timer.setSingleShot(True)
             self._apply_timer.timeout.connect(self._execute_apply_batch)
@@ -997,7 +1042,9 @@ class PixieScopeApp(QMainWindow):
         module = params[0][2]
         channel = params[0][3]
 
-        print(f"APPLY: was_acquiring={was_acquiring}, params={[(p[0],p[1]) for p in params]}")
+        print(
+            f"APPLY: was_acquiring={was_acquiring}, params={[(p[0], p[1]) for p in params]}"
+        )
 
         # Fully stop everything before touching the SDK
         if was_acquiring:
@@ -1015,11 +1062,14 @@ class PixieScopeApp(QMainWindow):
         if not self.dummy_mode:
             try:
                 import pixie16 as px
+
                 time.sleep(0.3)  # Let any in-flight SDK calls finish
                 px.control.end_run()
                 time.sleep(0.3)  # Let DSP fully stop
                 run_active = px.control.check_run_status()
-                print(f"  Run status after end_run: {'ACTIVE' if run_active else 'STOPPED'}")
+                print(
+                    f"  Run status after end_run: {'ACTIVE' if run_active else 'STOPPED'}"
+                )
             except Exception as e:
                 print(f"  end_run check failed: {e}")
 
@@ -1036,15 +1086,21 @@ class PixieScopeApp(QMainWindow):
                 print(f"  SKIP {param_name}={value} - validation failed: {error_msg}")
                 continue
             if not self.dummy_mode:
-                result = self.pixie_hw.update_parameter(param_name, corrected_value, mod, ch)
-                print(f"  {'OK' if result else 'FAIL'} {param_name}={corrected_value} → M{mod}:Ch{ch}")
+                result = self.pixie_hw.update_parameter(
+                    param_name, corrected_value, mod, ch
+                )
+                print(
+                    f"  {'OK' if result else 'FAIL'} {param_name}={corrected_value} → M{mod}:Ch{ch}"
+                )
                 if result:
                     success_count += 1
             else:
                 success_count += 1
 
         written_names = {p[0] for p in params}
-        print(f"  Applied {success_count}/{len(params)} params. Reading back from M{module}:Ch{channel}...")
+        print(
+            f"  Applied {success_count}/{len(params)} params. Reading back from M{module}:Ch{channel}..."
+        )
         if not self.dummy_mode and self.pixie_hw.is_initialized:
             try:
                 self.pixie_hw.refresh_parameters(module, channel)
@@ -1070,7 +1126,9 @@ class PixieScopeApp(QMainWindow):
             plotter = getattr(self, "spectrum_tab", None)
             if plotter and hasattr(plotter, "clear_data"):
                 plotter.clear_data()
-                print(f"  Cleared trace buffers ({written_names & {'TRACE_LENGTH', 'TRACE_DELAY'}} changed)")
+                print(
+                    f"  Cleared trace buffers ({written_names & {'TRACE_LENGTH', 'TRACE_DELAY'}} changed)"
+                )
 
         self.update_info_bar(
             f"Applied {success_count}/{len(params)} parameters to M{module}:Ch{channel}"
@@ -1158,6 +1216,7 @@ class PixieScopeApp(QMainWindow):
     def load_settings_from_file(self):
         try:
             from PyQt6.QtWidgets import QFileDialog
+
             file_path, _ = QFileDialog.getOpenFileName(
                 self, "Load Settings File", "", "JSON Files (*.json);;All Files (*)"
             )
@@ -1165,7 +1224,8 @@ class PixieScopeApp(QMainWindow):
                 return
 
             import json
-            with open(file_path, "r") as f:
+
+            with open(file_path) as f:
                 settings_dict = json.load(f)
 
             success = self.pixie_hw.read_from_dictionary(settings_dict)
@@ -1187,148 +1247,174 @@ class PixieScopeApp(QMainWindow):
     def update_info_bar(self, message):
         mode_status = "DUMMY MODE - " if self.dummy_mode else ""
         self.info_bar.setText(f"{mode_status}{message}")
-    
+
     def on_cache_status_changed(self, message):
         # Update status bar with cache info
-        if hasattr(self, 'info_bar'):
+        if hasattr(self, "info_bar"):
             self.update_info_bar(f"Cache: {message}")
-    
+
     def on_data_auto_saved(self, data_type, count):
         logger.info(f"Auto-saved {count} {data_type} items to cache")
-        if hasattr(self, 'info_bar'):
+        if hasattr(self, "info_bar"):
             self.update_info_bar(f"Auto-saved {count} {data_type} items")
-    
+
     def register_data_sources(self):
         try:
             # Register the currently active spectrum tab
-            if hasattr(self, 'spectrum_tab') and self.spectrum_tab:
-                if hasattr(self.spectrum_tab, 'mca_data'):
+            if hasattr(self, "spectrum_tab") and self.spectrum_tab:
+                if hasattr(self.spectrum_tab, "mca_data"):
                     # MCA mode
-                    self.auto_save_service.register_data_source('mca_spectrum', self.spectrum_tab)
-                elif hasattr(self.spectrum_tab, 'trace_data'):
+                    self.auto_save_service.register_data_source(
+                        "mca_spectrum", self.spectrum_tab
+                    )
+                elif hasattr(self.spectrum_tab, "trace_data"):
                     # List mode with traces
-                    self.auto_save_service.register_data_source('traces', self.spectrum_tab)
-                    
+                    self.auto_save_service.register_data_source(
+                        "traces", self.spectrum_tab
+                    )
+
                     # If it has a histogram tab, register that too
-                    if hasattr(self.spectrum_tab, 'histogram_tab'):
-                        self.auto_save_service.register_data_source('histogram', self.spectrum_tab.histogram_tab)
-            
+                    if hasattr(self.spectrum_tab, "histogram_tab"):
+                        self.auto_save_service.register_data_source(
+                            "histogram", self.spectrum_tab.histogram_tab
+                        )
+
             # Register any other data sources that exist
             # This will be expanded as more tabs/modes are implemented
             logger.info("Data sources registered with auto-save service")
-            
+
         except Exception as e:
             logger.warning(f"Error registering data sources: {e}")
-    
+
     def clear_all_buffers(self):
         """Clear all data buffers in the application"""
         import gc
+
         try:
-            if hasattr(self, 'spectrum_tab') and self.spectrum_tab:
+            if hasattr(self, "spectrum_tab") and self.spectrum_tab:
                 # Clear TracesPlotter buffers
-                if hasattr(self.spectrum_tab, 'trace_data'):
+                if hasattr(self.spectrum_tab, "trace_data"):
                     for ch in self.spectrum_tab.trace_data:
                         self.spectrum_tab.trace_data[ch].clear()
                     logger.info("Cleared trace data buffers")
-                
-                if hasattr(self.spectrum_tab, 'trace_timestamps'):
+
+                if hasattr(self.spectrum_tab, "trace_timestamps"):
                     for ch in self.spectrum_tab.trace_timestamps:
                         self.spectrum_tab.trace_timestamps[ch].clear()
                     logger.info("Cleared timestamp buffers")
-                
-                if hasattr(self.spectrum_tab, 'single_persistence_data'):
+
+                if hasattr(self.spectrum_tab, "single_persistence_data"):
                     for ch in self.spectrum_tab.single_persistence_data:
                         self.spectrum_tab.single_persistence_data[ch].clear()
                     logger.info("Cleared persistence buffers")
-                
+
                 # Clear persistence histograms (critical for memory)
-                if hasattr(self.spectrum_tab, 'persistence_histogram'):
+                if hasattr(self.spectrum_tab, "persistence_histogram"):
                     for ch in self.spectrum_tab.persistence_histogram:
-                        if hasattr(self.spectrum_tab.persistence_histogram[ch], 'reset'):
+                        if hasattr(
+                            self.spectrum_tab.persistence_histogram[ch], "reset"
+                        ):
                             self.spectrum_tab.persistence_histogram[ch].reset()
                     logger.info("Cleared persistence histograms")
-                
+
                 # Clear MCA buffers
-                if hasattr(self.spectrum_tab, 'mca_data'):
+                if hasattr(self.spectrum_tab, "mca_data"):
                     for ch in self.spectrum_tab.mca_data:
                         self.spectrum_tab.mca_data[ch] = np.array([])
                     logger.info("Cleared MCA data buffers")
-                
+
                 # Clear histogram tab buffers
-                if hasattr(self.spectrum_tab, 'histogram_tab') and hasattr(self.spectrum_tab.histogram_tab, 'energy_data'):
+                if hasattr(self.spectrum_tab, "histogram_tab") and hasattr(
+                    self.spectrum_tab.histogram_tab, "energy_data"
+                ):
                     self.spectrum_tab.histogram_tab.energy_data.clear()
                     logger.info("Cleared histogram energy buffers")
-                
+
                 # Clear coincidence tab data
-                if hasattr(self.spectrum_tab, 'coincidence_tab'):
-                    if hasattr(self.spectrum_tab.coincidence_tab, 'event_buffer'):
+                if hasattr(self.spectrum_tab, "coincidence_tab"):
+                    if hasattr(self.spectrum_tab.coincidence_tab, "event_buffer"):
                         self.spectrum_tab.coincidence_tab.event_buffer.clear()
-                    if hasattr(self.spectrum_tab.coincidence_tab, 'binary_data'):
+                    if hasattr(self.spectrum_tab.coincidence_tab, "binary_data"):
                         self.spectrum_tab.coincidence_tab.binary_data.clear()
                     logger.info("Cleared coincidence data")
-                
+
                 # Reset overflow counters
-                if hasattr(self.spectrum_tab, 'trace_overflow_count'):
-                    self.spectrum_tab.trace_overflow_count = {ch: 0 for ch in self.spectrum_tab.channels}
-                if hasattr(self.spectrum_tab, 'timestamp_overflow_count'):
-                    self.spectrum_tab.timestamp_overflow_count = {ch: 0 for ch in self.spectrum_tab.channels}
-                if hasattr(self.spectrum_tab, 'single_persistence_overflow_count'):
-                    self.spectrum_tab.single_persistence_overflow_count = {ch: 0 for ch in self.spectrum_tab.channels}
-                    
+                if hasattr(self.spectrum_tab, "trace_overflow_count"):
+                    self.spectrum_tab.trace_overflow_count = {
+                        ch: 0 for ch in self.spectrum_tab.channels
+                    }
+                if hasattr(self.spectrum_tab, "timestamp_overflow_count"):
+                    self.spectrum_tab.timestamp_overflow_count = {
+                        ch: 0 for ch in self.spectrum_tab.channels
+                    }
+                if hasattr(self.spectrum_tab, "single_persistence_overflow_count"):
+                    self.spectrum_tab.single_persistence_overflow_count = {
+                        ch: 0 for ch in self.spectrum_tab.channels
+                    }
+
                 logger.info("Reset overflow counters")
-            
+
             # Clear main app MCA data
-            if hasattr(self, 'mca_data'):
+            if hasattr(self, "mca_data"):
                 for ch in self.mca_data:
                     self.mca_data[ch].fill(0)
-            if hasattr(self, 'cumulative_mca_data'):
+            if hasattr(self, "cumulative_mca_data"):
                 for ch in self.cumulative_mca_data:
                     self.cumulative_mca_data[ch].fill(0)
-            
+
             # Force garbage collection after clearing buffers
             gc.collect()
             logger.info("All buffers cleared and garbage collected successfully")
-            
+
         except Exception as e:
             logger.warning(f"Error clearing buffers: {e}")
 
-    def open_save_settings_dialog(self):        
+    def open_save_settings_dialog(self):
         dialog = QDialog(self)
         dialog.setWindowTitle("Save Settings")
         dialog.setModal(True)
         dialog.resize(500, 300)
-        
+
         layout = QVBoxLayout()
-        
+
         # Create data storage panel for the dialog
         storage_panel = DataStoragePanel()
-        storage_panel.get_settings_manager().data_directory = self.data_storage_manager.data_directory
-        storage_panel.get_settings_manager().auto_create_subdirs = self.data_storage_manager.auto_create_subdirs
-        storage_panel.get_settings_manager().use_timestamps = self.data_storage_manager.use_timestamps
+        storage_panel.get_settings_manager().data_directory = (
+            self.data_storage_manager.data_directory
+        )
+        storage_panel.get_settings_manager().auto_create_subdirs = (
+            self.data_storage_manager.auto_create_subdirs
+        )
+        storage_panel.get_settings_manager().use_timestamps = (
+            self.data_storage_manager.use_timestamps
+        )
         storage_panel.update_directory_display()
-        storage_panel.auto_subdirs_cb.setChecked(self.data_storage_manager.auto_create_subdirs)
+        storage_panel.auto_subdirs_cb.setChecked(
+            self.data_storage_manager.auto_create_subdirs
+        )
         storage_panel.timestamps_cb.setChecked(self.data_storage_manager.use_timestamps)
-        
+
         def on_settings_changed():
             # Update main data storage manager
             self.data_storage_manager = storage_panel.get_settings_manager()
             self.data_saver = DataSaver(self.data_storage_manager)
-            
+
         storage_panel.settings_changed.connect(on_settings_changed)
         layout.addWidget(storage_panel)
-        
+
         # Add cache status info
         from PyQt6.QtWidgets import QGroupBox, QVBoxLayout as QVBox
+
         cache_group = QGroupBox("Auto-Save Cache Status")
         cache_layout = QVBox()
-        
-        if hasattr(self, 'auto_save_service'):
+
+        if hasattr(self, "auto_save_service"):
             cache_info = self.auto_save_service.get_cache_info()
-            cache_size = cache_info.get('cache_size_mb', 0)
-            max_size = cache_info.get('max_size_mb', 500)
-            usage_percent = cache_info.get('usage_percent', 0)
-            cached_files = cache_info.get('cached_files', 0)
-            
+            cache_size = cache_info.get("cache_size_mb", 0)
+            max_size = cache_info.get("max_size_mb", 500)
+            usage_percent = cache_info.get("usage_percent", 0)
+            cached_files = cache_info.get("cached_files", 0)
+
             cache_info_label = QLabel(
                 f"Cache Usage: {cache_size:.1f}MB / {max_size}MB ({usage_percent:.1f}%)\n"
                 f"Cached Files: {cached_files}\n"
@@ -1336,11 +1422,11 @@ class PixieScopeApp(QMainWindow):
             )
         else:
             cache_info_label = QLabel("Auto-save service not available")
-            
+
         cache_layout.addWidget(cache_info_label)
         cache_group.setLayout(cache_layout)
         layout.addWidget(cache_group)
-        
+
         dialog.setLayout(layout)
         dialog.exec()
 
@@ -1352,52 +1438,52 @@ class PixieScopeApp(QMainWindow):
                 self.save_list_mode_data()
             else:
                 QMessageBox.warning(self, "Save Warning", "No data mode selected")
-                
+
         except Exception as e:
             QMessageBox.critical(self, "Save Error", f"Error saving data: {str(e)}")
 
     def save_mca_data(self):
-        if not hasattr(self, 'spectrum_tab') or not self.spectrum_tab:
+        if not hasattr(self, "spectrum_tab") or not self.spectrum_tab:
             QMessageBox.warning(self, "No Data", "No MCA data to save")
             return
-            
+
         # Get MCA data from the spectrum tab
-        if hasattr(self.spectrum_tab, 'get_spectrum_data'):
+        if hasattr(self.spectrum_tab, "get_spectrum_data"):
             mca_data = self.spectrum_tab.get_spectrum_data()
-        elif hasattr(self.spectrum_tab, 'mca_data'):
+        elif hasattr(self.spectrum_tab, "mca_data"):
             mca_data = self.spectrum_tab.mca_data
         else:
             QMessageBox.warning(self, "No Data", "Cannot access MCA data")
             return
-            
+
         # Check if there's actually data
         if not mca_data or all(len(data) == 0 for data in mca_data.values()):
             QMessageBox.warning(self, "No Data", "No MCA data collected yet")
             return
-            
+
         # Prepare metadata
         metadata = {
-            'channels': self.channel_numbers,
-            'hardware_slot': self.physical_slot,
-            'dummy_mode': self.dummy_mode,
-            'acquisition_time': getattr(self, 'acquisition_start_time', 'unknown')
+            "channels": self.channel_numbers,
+            "hardware_slot": self.physical_slot,
+            "dummy_mode": self.dummy_mode,
+            "acquisition_time": getattr(self, "acquisition_start_time", "unknown"),
         }
-        
+
         # Save the data
         success = self.data_saver.save_mca_data(mca_data, metadata, self)
         if success:
             print(f"MCA data saved successfully")
 
     def save_list_mode_data(self):
-        if not hasattr(self, 'spectrum_tab') or not self.spectrum_tab:
+        if not hasattr(self, "spectrum_tab") or not self.spectrum_tab:
             QMessageBox.warning(self, "No Data", "No List Mode data to save")
             return
-            
+
         # Get current tab in list mode
-        if hasattr(self.spectrum_tab, 'tab_widget'):
+        if hasattr(self.spectrum_tab, "tab_widget"):
             current_index = self.spectrum_tab.tab_widget.currentIndex()
             tab_name = self.spectrum_tab.tab_widget.tabText(current_index)
-            
+
             if tab_name == "Histogram":
                 self.save_histogram_data()
             elif tab_name == "Raw Traces":
@@ -1410,53 +1496,59 @@ class PixieScopeApp(QMainWindow):
             QMessageBox.warning(self, "Save Error", "Cannot determine List Mode tab")
 
     def save_histogram_data(self):
-        histogram_tab = getattr(self.spectrum_tab, 'histogram_tab', None)
+        histogram_tab = getattr(self.spectrum_tab, "histogram_tab", None)
         if not histogram_tab:
             QMessageBox.warning(self, "No Data", "No histogram data available")
             return
-            
-        if hasattr(histogram_tab, 'energy_data'):
+
+        if hasattr(histogram_tab, "energy_data"):
             energy_data = histogram_tab.energy_data
-            
+
             if not energy_data or all(len(data) == 0 for data in energy_data.values()):
                 QMessageBox.warning(self, "No Data", "No histogram data collected yet")
                 return
-                
+
             metadata = {
-                'data_type': 'list_mode_histogram',
-                'channels': list(energy_data.keys()),
-                'energy_range': getattr(histogram_tab, 'energy_range', (0, 80000)),
-                'bins': getattr(histogram_tab, 'bins', 2000)
+                "data_type": "list_mode_histogram",
+                "channels": list(energy_data.keys()),
+                "energy_range": getattr(histogram_tab, "energy_range", (0, 80000)),
+                "bins": getattr(histogram_tab, "bins", 2000),
             }
-            
+
             # Convert energy data to histogram format for saving
             histogram_data = {}
             for channel, energies in energy_data.items():
                 if energies:
-                    counts, _ = np.histogram(list(energies), 
-                                           bins=metadata['bins'], 
-                                           range=metadata['energy_range'])
+                    counts, _ = np.histogram(
+                        list(energies),
+                        bins=metadata["bins"],
+                        range=metadata["energy_range"],
+                    )
                     histogram_data[channel] = counts
-                    
+
             success = self.data_saver.save_mca_data(histogram_data, metadata, self)
             if success:
                 print("List Mode histogram data saved successfully")
 
     def save_traces_data(self):
-        if hasattr(self.spectrum_tab, 'trace_data'):
+        if hasattr(self.spectrum_tab, "trace_data"):
             trace_data = self.spectrum_tab.trace_data
-            
-            if not trace_data or all(len(traces) == 0 for traces in trace_data.values()):
+
+            if not trace_data or all(
+                len(traces) == 0 for traces in trace_data.values()
+            ):
                 QMessageBox.warning(self, "No Data", "No trace data collected yet")
                 return
-                
+
             metadata = {
-                'data_type': 'raw_traces',
-                'channels': list(trace_data.keys()),
-                'sampling_period_ns': getattr(self.spectrum_tab, 'sampling_period_ns', 2.0),
-                'hardware_params': getattr(self.spectrum_tab, 'hardware_params', {})
+                "data_type": "raw_traces",
+                "channels": list(trace_data.keys()),
+                "sampling_period_ns": getattr(
+                    self.spectrum_tab, "sampling_period_ns", 2.0
+                ),
+                "hardware_params": getattr(self.spectrum_tab, "hardware_params", {}),
             }
-            
+
             success = self.data_saver.save_traces_data(trace_data, metadata, self)
             if success:
                 print("Traces data saved successfully")
@@ -1465,159 +1557,243 @@ class PixieScopeApp(QMainWindow):
 
     def save_analysis_data(self):
         # Check if we're in list mode with TracesPlotter
-        if hasattr(self.spectrum_tab, 'tab_widget'):
+        if hasattr(self.spectrum_tab, "tab_widget"):
             # Get current tab info
             current_index = self.spectrum_tab.tab_widget.currentIndex()
             tab_name = self.spectrum_tab.tab_widget.tabText(current_index)
-            
-            if tab_name == "Single Channel Analysis":              
+
+            if tab_name == "Single Channel Analysis":
                 # get data from histogram tab (energy spectrum)
-                if hasattr(self.spectrum_tab, 'histogram_tab') and hasattr(self.spectrum_tab.histogram_tab, 'energy_data'):
+                if hasattr(self.spectrum_tab, "histogram_tab") and hasattr(
+                    self.spectrum_tab.histogram_tab, "energy_data"
+                ):
                     energy_data = self.spectrum_tab.histogram_tab.get_spectrum_data()
-                    
+
                     if energy_data:
                         # Get metadata from histogram tab
                         histogram_tab = self.spectrum_tab.histogram_tab
                         metadata = {
-                            'instrument': getattr(histogram_tab, 'instrument', 'pixie16'),
-                            'channels_analyzed': list(energy_data.keys()),
-                            'energy_range': getattr(histogram_tab, 'energy_range', (0, 80000)),
-                            'bins': getattr(histogram_tab, 'bins', 2000),
-                            'display_channels': getattr(histogram_tab, 'display_channels', []),
-                            'data_source': 'histogram_tab_energy_spectrum'
+                            "instrument": getattr(
+                                histogram_tab, "instrument", "pixie16"
+                            ),
+                            "channels_analyzed": list(energy_data.keys()),
+                            "energy_range": getattr(
+                                histogram_tab, "energy_range", (0, 80000)
+                            ),
+                            "bins": getattr(histogram_tab, "bins", 2000),
+                            "display_channels": getattr(
+                                histogram_tab, "display_channels", []
+                            ),
+                            "data_source": "histogram_tab_energy_spectrum",
                         }
-                        
+
                         # Save using the energy spectrum save method
-                        success = self.data_saver.save_energy_spectrum_data(energy_data, metadata, self)
+                        success = self.data_saver.save_energy_spectrum_data(
+                            energy_data, metadata, self
+                        )
                         if success:
-                            print(f"Single channel analysis (energy spectrum) data saved successfully")
+                            print(
+                                f"Single channel analysis (energy spectrum) data saved successfully"
+                            )
                         return
-                        
+
                 # get persistence data from single channel analysis
-                if hasattr(self.spectrum_tab, 'single_persistence_data'):
+                if hasattr(self.spectrum_tab, "single_persistence_data"):
                     persistence_data = {}
-                    for channel, traces in self.spectrum_tab.single_persistence_data.items():
+                    for (
+                        channel,
+                        traces,
+                    ) in self.spectrum_tab.single_persistence_data.items():
                         if len(traces) > 0:
                             # Convert trace data to energy-like data for saving
                             # This is trace amplitude data, not true energy data
                             persistence_data[channel] = list(traces)
-                    
+
                     if persistence_data:
                         metadata = {
-                            'instrument': 'pixie16',
-                            'channels_analyzed': list(persistence_data.keys()),
-                            'data_type': 'single_channel_persistence_traces',
-                            'sampling_period_ns': getattr(self.spectrum_tab, 'sampling_period_ns', 2.0),
-                            'persistence_enabled': getattr(self.spectrum_tab, 'single_channel_persistence', False),
-                            'data_source': 'single_channel_persistence'
+                            "instrument": "pixie16",
+                            "channels_analyzed": list(persistence_data.keys()),
+                            "data_type": "single_channel_persistence_traces",
+                            "sampling_period_ns": getattr(
+                                self.spectrum_tab, "sampling_period_ns", 2.0
+                            ),
+                            "persistence_enabled": getattr(
+                                self.spectrum_tab, "single_channel_persistence", False
+                            ),
+                            "data_source": "single_channel_persistence",
                         }
-                        
+
                         # Save persistence data as traces data (different from energy spectrum)
-                        success = self.data_saver.save_traces_data(persistence_data, metadata, self)
+                        success = self.data_saver.save_traces_data(
+                            persistence_data, metadata, self
+                        )
                         if success:
-                            print(f"Single channel analysis (persistence traces) data saved successfully")
+                            print(
+                                f"Single channel analysis (persistence traces) data saved successfully"
+                            )
                         return
-                
+
                 # No data found
-                QMessageBox.warning(self, "No Data", 
+                QMessageBox.warning(
+                    self,
+                    "No Data",
                     "No single channel analysis data available to save.\n\n"
                     "Make sure you have:\n"
-                    "• Energy events in the Histogram tab, OR\n"  
-                    "• Persistence traces enabled with collected data")
+                    "• Energy events in the Histogram tab, OR\n"
+                    "• Persistence traces enabled with collected data",
+                )
             else:
-                QMessageBox.warning(self, "Wrong Tab", 
+                QMessageBox.warning(
+                    self,
+                    "Wrong Tab",
                     f"Please switch to the 'Single Channel Analysis' tab to save analysis data.\n"
-                    f"Currently on: {tab_name}")
+                    f"Currently on: {tab_name}",
+                )
         else:
-            QMessageBox.warning(self, "No Data", "Cannot access List Mode tabs. Make sure you're in List Mode.")
+            QMessageBox.warning(
+                self,
+                "No Data",
+                "Cannot access List Mode tabs. Make sure you're in List Mode.",
+            )
 
     def save_coincidence_data(self):
-        if hasattr(self.spectrum_tab, 'tab_widget'):
+        if hasattr(self.spectrum_tab, "tab_widget"):
             current_index = self.spectrum_tab.tab_widget.currentIndex()
             tab_name = self.spectrum_tab.tab_widget.tabText(current_index)
-            
+
             if tab_name == "Coincidence Logic":
                 # Get the coincidence tab
-                coincidence_tab = getattr(self.spectrum_tab, 'coincidence_tab', None)
-                
-                if coincidence_tab and hasattr(coincidence_tab, 'binary_data'):
+                coincidence_tab = getattr(self.spectrum_tab, "coincidence_tab", None)
+
+                if coincidence_tab and hasattr(coincidence_tab, "binary_data"):
                     # Collect all coincidence data
                     coincidence_data = {}
-                    
+
                     # Get latest binary data
                     latest_data = coincidence_tab.binary_data.get_latest_data()
-                    coincidence_data['latest_binary_data'] = latest_data
-                    
+                    coincidence_data["latest_binary_data"] = latest_data
+
                     # Get histogram data for both channels
-                    hist_a, total_a = coincidence_tab.binary_data.get_histogram_data('A', coincidence_tab.histogram_normalize)
-                    hist_b, total_b = coincidence_tab.binary_data.get_histogram_data('B', coincidence_tab.histogram_normalize)
-                    
-                    coincidence_data['histograms_a'] = hist_a
-                    coincidence_data['histograms_b'] = hist_b
-                    coincidence_data['total_events_a'] = total_a
-                    coincidence_data['total_events_b'] = total_b
-                    
+                    hist_a, total_a = coincidence_tab.binary_data.get_histogram_data(
+                        "A", coincidence_tab.histogram_normalize
+                    )
+                    hist_b, total_b = coincidence_tab.binary_data.get_histogram_data(
+                        "B", coincidence_tab.histogram_normalize
+                    )
+
+                    coincidence_data["histograms_a"] = hist_a
+                    coincidence_data["histograms_b"] = hist_b
+                    coincidence_data["total_events_a"] = total_a
+                    coincidence_data["total_events_b"] = total_b
+
                     # Get event buffers if available
-                    if hasattr(coincidence_tab, 'event_buffer'):
-                        coincidence_data['event_buffer'] = coincidence_tab.event_buffer
-                    if hasattr(coincidence_tab, 'coincidence_events'):
-                        coincidence_data['coincidence_events'] = coincidence_tab.coincidence_events
-                        coincidence_data['total_coincidences'] = len(coincidence_tab.coincidence_events)
+                    if hasattr(coincidence_tab, "event_buffer"):
+                        coincidence_data["event_buffer"] = coincidence_tab.event_buffer
+                    if hasattr(coincidence_tab, "coincidence_events"):
+                        coincidence_data["coincidence_events"] = (
+                            coincidence_tab.coincidence_events
+                        )
+                        coincidence_data["total_coincidences"] = len(
+                            coincidence_tab.coincidence_events
+                        )
                     else:
-                        coincidence_data['total_coincidences'] = 0
-                    
+                        coincidence_data["total_coincidences"] = 0
+
                     # Get settings and parameters
-                    coincidence_data['channel_a'] = getattr(coincidence_tab, 'channel_a', 0)
-                    coincidence_data['channel_b'] = getattr(coincidence_tab, 'channel_b', 1)
-                    coincidence_data['hardware_params'] = getattr(coincidence_tab, 'hardware_params', {})
-                    coincidence_data['sampling_period_ns'] = getattr(coincidence_tab, 'sampling_period_ns', 2.0)
-                    coincidence_data['fpga_period_ns'] = getattr(coincidence_tab, 'fpga_period_ns', 10.0)
-                    coincidence_data['logic_steps'] = getattr(coincidence_tab.binary_data, 'logic_steps', [])
-                    
+                    coincidence_data["channel_a"] = getattr(
+                        coincidence_tab, "channel_a", 0
+                    )
+                    coincidence_data["channel_b"] = getattr(
+                        coincidence_tab, "channel_b", 1
+                    )
+                    coincidence_data["hardware_params"] = getattr(
+                        coincidence_tab, "hardware_params", {}
+                    )
+                    coincidence_data["sampling_period_ns"] = getattr(
+                        coincidence_tab, "sampling_period_ns", 2.0
+                    )
+                    coincidence_data["fpga_period_ns"] = getattr(
+                        coincidence_tab, "fpga_period_ns", 10.0
+                    )
+                    coincidence_data["logic_steps"] = getattr(
+                        coincidence_tab.binary_data, "logic_steps", []
+                    )
+
                     # Get histogram settings
-                    if hasattr(coincidence_tab.binary_data, 'ch_a_histogram'):
+                    if hasattr(coincidence_tab.binary_data, "ch_a_histogram"):
                         hist_settings = coincidence_tab.binary_data.ch_a_histogram
-                        coincidence_data['time_bins'] = hist_settings.time_bins
-                        coincidence_data['time_range_ns'] = hist_settings.time_range_ns
-                    coincidence_data['normalize_histograms'] = getattr(coincidence_tab, 'histogram_normalize', False)
-                    
+                        coincidence_data["time_bins"] = hist_settings.time_bins
+                        coincidence_data["time_range_ns"] = hist_settings.time_range_ns
+                    coincidence_data["normalize_histograms"] = getattr(
+                        coincidence_tab, "histogram_normalize", False
+                    )
+
                     # Check if there's any data to save
-                    has_data = (total_a > 0 or total_b > 0 or 
-                               (hasattr(coincidence_tab, 'event_buffer') and len(coincidence_tab.event_buffer) > 0))
-                    
+                    has_data = (
+                        total_a > 0
+                        or total_b > 0
+                        or (
+                            hasattr(coincidence_tab, "event_buffer")
+                            and len(coincidence_tab.event_buffer) > 0
+                        )
+                    )
+
                     if not has_data:
-                        QMessageBox.warning(self, "No Data", 
+                        QMessageBox.warning(
+                            self,
+                            "No Data",
                             "No coincidence data available to save.\n\n"
                             "Make sure you have:\n"
                             "• Events processed in channels A and B\n"
                             "• Binary logic analysis enabled\n"
-                            "• Some histogram or event data collected")
+                            "• Some histogram or event data collected",
+                        )
                         return
-                    
+
                     # Prepare metadata
                     metadata = {
-                        'acquisition_mode': 'coincidence_analysis',
-                        'channels_analyzed': [coincidence_data['channel_a'], coincidence_data['channel_b']],
-                        'binary_logic_enabled': getattr(coincidence_tab, 'binary_logic_enabled', True),
-                        'coincidence_mode': getattr(coincidence_tab, 'coincidence_mode', False),
-                        'data_source': 'coincidence_logic_tab'
+                        "acquisition_mode": "coincidence_analysis",
+                        "channels_analyzed": [
+                            coincidence_data["channel_a"],
+                            coincidence_data["channel_b"],
+                        ],
+                        "binary_logic_enabled": getattr(
+                            coincidence_tab, "binary_logic_enabled", True
+                        ),
+                        "coincidence_mode": getattr(
+                            coincidence_tab, "coincidence_mode", False
+                        ),
+                        "data_source": "coincidence_logic_tab",
                     }
-                    
+
                     # Save the data
-                    success = self.data_saver.save_coincidence_data(coincidence_data, metadata, self)
+                    success = self.data_saver.save_coincidence_data(
+                        coincidence_data, metadata, self
+                    )
                     if success:
                         print(f"Coincidence data saved successfully")
                         print(f"  Channel A events: {total_a}")
                         print(f"  Channel B events: {total_b}")
-                        print(f"  Coincidences: {coincidence_data.get('total_coincidences', 0)}")
+                        print(
+                            f"  Coincidences: {coincidence_data.get('total_coincidences', 0)}"
+                        )
                 else:
-                    QMessageBox.warning(self, "No Data", "Cannot access coincidence tab data")
+                    QMessageBox.warning(
+                        self, "No Data", "Cannot access coincidence tab data"
+                    )
             else:
-                QMessageBox.warning(self, "Wrong Tab", 
+                QMessageBox.warning(
+                    self,
+                    "Wrong Tab",
                     f"Please switch to the 'Coincidence Logic' tab to save coincidence data.\n"
-                    f"Currently on: {tab_name}")
+                    f"Currently on: {tab_name}",
+                )
         else:
-            QMessageBox.warning(self, "No Data", "Cannot access List Mode tabs. Make sure you're in List Mode.")
+            QMessageBox.warning(
+                self,
+                "No Data",
+                "Cannot access List Mode tabs. Make sure you're in List Mode.",
+            )
 
     def setup_timers(self):
         self.status_timer = QTimer()
@@ -1629,18 +1805,22 @@ class PixieScopeApp(QMainWindow):
             # Get current memory usage using psutil
             process = psutil.Process()
             memory_mb = process.memory_info().rss / (1024 * 1024)  # Convert to MB
-            
+
             memory_threshold = 800 if self.is_remote_desktop else 1500
             warning_threshold = 600 if self.is_remote_desktop else 1200
-            
+
             # Only warn occasionally to avoid spam
-            if memory_mb > warning_threshold and int(memory_mb) % 50 == 0:  # Every 50MB increment
-                print(f"NOTICE: Memory usage {memory_mb:.1f}MB (warning: {warning_threshold}MB, cleanup: {memory_threshold}MB)")
-                
+            if (
+                memory_mb > warning_threshold and int(memory_mb) % 50 == 0
+            ):  # Every 50MB increment
+                print(
+                    f"NOTICE: Memory usage {memory_mb:.1f}MB (warning: {warning_threshold}MB, cleanup: {memory_threshold}MB)"
+                )
+
             if memory_mb > memory_threshold:
                 self.clear_all_buffers()
                 gc.collect()
-                
+
             # Update live reader statistics
             if self.live_reader:
                 try:
@@ -1658,14 +1838,16 @@ class PixieScopeApp(QMainWindow):
             elif self.current_mode == "list_mode":
                 self.update_list_mode_channel_stats()
 
-            if hasattr(self, '_memory_counter'):
+            if hasattr(self, "_memory_counter"):
                 self._memory_counter += 1
             else:
                 self._memory_counter = 0
-                
+
             if self._memory_counter % 10 == 0:  # Every 10 seconds
                 mode_status = "DUMMY MODE - " if self.dummy_mode else ""
-                self.info_bar.setText(f"{mode_status}Memory: {memory_mb:.0f}MB - {self.status_label.text()}")
+                self.info_bar.setText(
+                    f"{mode_status}Memory: {memory_mb:.0f}MB - {self.status_label.text()}"
+                )
 
         except Exception as e:
             print(f"Error in update_status: {e}")
@@ -1716,7 +1898,6 @@ class PixieScopeApp(QMainWindow):
         except Exception as e:
             print(f"Error updating List Mode channel stats: {e}")
 
-
     def closeEvent(self, event):
         try:
             print("Shutting down Complete PIXIE-16 Scope...")
@@ -1736,10 +1917,10 @@ class PixieScopeApp(QMainWindow):
             print("  Stopping auto-save service...")
             if hasattr(self, "auto_save_service") and self.auto_save_service:
                 self.auto_save_service.stop_service()
-            
+
             # Stop all timers
             print("  Stopping timers...")
-            if hasattr(self, '_apply_timer') and self._apply_timer:
+            if hasattr(self, "_apply_timer") and self._apply_timer:
                 self._apply_timer.stop()
                 self._apply_timer.deleteLater()
                 self._apply_timer = None
@@ -1753,7 +1934,7 @@ class PixieScopeApp(QMainWindow):
             # Clear all buffers before cleanup
             print("  Clearing data buffers...")
             self.clear_all_buffers()
-            
+
             # Clean up spectrum tab
             print("  Cleaning up spectrum tab...")
             if hasattr(self, "spectrum_tab") and self.spectrum_tab:
@@ -1776,7 +1957,7 @@ class PixieScopeApp(QMainWindow):
                             if curve is not None:
                                 curve.setData([], [])
                         self.spectrum_tab.curves.clear()
-                
+
                 # Clear MCA data to free memory
                 if hasattr(self.spectrum_tab, "mca_data"):
                     self.spectrum_tab.mca_data.clear()
@@ -1792,7 +1973,10 @@ class PixieScopeApp(QMainWindow):
                         self.spectrum_tab.raw_curves.clear()
 
                 # Clear histogram tab if it exists
-                if hasattr(self.spectrum_tab, "histogram_tab") and self.spectrum_tab.histogram_tab:
+                if (
+                    hasattr(self.spectrum_tab, "histogram_tab")
+                    and self.spectrum_tab.histogram_tab
+                ):
                     if hasattr(self.spectrum_tab.histogram_tab, "plot_widget"):
                         self.spectrum_tab.histogram_tab.plot_widget.clear()
                         self.spectrum_tab.histogram_tab.plot_widget.getPlotItem().clear()
