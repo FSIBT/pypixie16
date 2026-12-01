@@ -8,11 +8,16 @@ offsets and the ASCII column removed). It was converted back with
 exactly.
 """
 
+import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 
-from pixie16.read.settings.old_settings_class import OldSettings
+from pixie16.read.settings.old_settings_class import (
+    NumpyEncoder,
+    OldSettings,
+)
 
 SET_FILE = (
     Path(__file__).parent.parent.parent
@@ -69,3 +74,24 @@ class TestOldSettings:
         m0 = OldSettings._from_file(SET_FILE, 0)
         m1 = OldSettings._from_file(SET_FILE, 1)
         assert m0 != m1
+
+
+class TestNumpyEncoder:
+    @pytest.mark.parametrize(
+        "value, expected",
+        [
+            (np.int16(3), 3),
+            (np.uint64(2**40), 2**40),
+            (np.float32(1.5), 1.5),
+            (np.float64(2.5), 2.5),
+            (np.bool_(True), True),
+            (np.array([1, 2, 3]), [1, 2, 3]),
+            (np.array([0.5, 1.5], dtype=np.float32), [0.5, 1.5]),
+        ],
+    )
+    def test_numpy_types(self, value, expected):
+        assert json.loads(json.dumps(value, cls=NumpyEncoder)) == expected
+
+    def test_unknown_type(self):
+        with pytest.raises(TypeError):
+            json.dumps(object(), cls=NumpyEncoder)
