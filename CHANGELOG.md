@@ -7,6 +7,13 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 ## [Unreleased]
 
 ### Breaking changes
+- `pixie16-scope` takes `--slot <N>` instead of `--module <N>`
+- `config.load_config` raises `config.ConfigError` instead of exiting
+- `Settings.get_by_name`/`set_by_name` raise a `KeyError` for names that
+  appear more than once (e.g. `rev`) instead of returning one of them
+- `compute_fast_trigger_validation`: `baseline_stats["baseline_index"]`
+  is now in FPGA cycles (10 ns)
+- `data_rate_from_file` returns `{}` instead of `0` when there are no events
 - `pixie16.tasks` moved to `pixie16.pipeline.tasks`, so for example use
   `from pixie16.pipeline.tasks import TakeData`
 - `pixie16.pipeline` is now a package and `Task` and `Pipeline` were
@@ -17,6 +24,18 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
   in us instead of raw FPGA values
 
 ### Added
+- SDK errors print in red to stderr; `C_library_sdk.add_error_handler`
+  and `remove_error_handler` let applications show them (pixie16-scope
+  shows them in the status bar)
+- `C_library_sdk.is_mocked()`, `config.ConfigError`,
+  `list_mode_data_reader.CorruptDataError`
+- `pixie16-change-setting` and `pixie16-live-coincidence` commands (moved
+  from the top-level scripts into `pixie16.cli`)
+- `--slots` option for `pixie16-parameter-scan`
+- `trigger_indices_fpga` in the result of `compute_fast_trigger_validation`
+- Tests: CLI smoke tests, `.set` settings files, settings comparison,
+  data rates, corrupt list-mode data, analyze, plot, binary browser and
+  coincidence GUI; hardware tests only run with `pytest --hardware`
 - Python 3.14 and 3.15 support
 - CI: tests run on Linux, Windows and macOS, plus a ruff lint check
 - new pixie16-scope: live view of data and ability to replay binary data files
@@ -39,6 +58,15 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 - Function `timestamps_and_sizes_from_files_generator` for efficient event scanning
 
 ### Changed
+- `boot_module`, `init_system`, `load_dsp_parameters_from_file`,
+  `save_dsp_parameters_as_json`, `control.boot` and `init_and_boot`
+  return success as a bool instead of exiting or returning None
+- `Settings.from_file` on a `.set` file converts in memory and no longer
+  writes `.json` files
+- Data rates are documented as MiB/s (the values are unchanged)
+- `LiveDataReader` stops on corrupt stream data instead of spinning forever
+- Deprecated: the unused `buffer_size` argument of `read_list_mode_data`
+  and `read_list_mode_data_as_events`
 - The repository moved from Bitbucket to https://github.com/FSIBT/pypixie16
 - CI now runs on GitHub Actions and releases are published on `v*` tags
 - List mode reader performance: 4.25x faster (51K → 217K events/sec)
@@ -53,6 +81,47 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 - Tasks: improved queue management and status reporting frequency
 
 ### Fixed
+- `change_setting_from_dict` wrote module 0's values to the second and
+  later modules for module bit parameters
+- `take_MCA_spectra` polled list positions instead of module numbers;
+  `take_list_mode_data` ignored `modules` and mis-reported progress
+- Mock mode: wrong function names in messages, helpers and imported
+  classes were mocked, a segfault in `read_statistics_from_module`, and
+  `from pixie16 import *` failed
+- SDK error messages contained NUL padding; writing numpy values and
+  TrigConfig/FastTrigBackplaneEna bit lists failed
+- `config.get_sdk`: PATH separator on Linux/macOS and DLL lookup on Windows
+- Library code no longer calls `sys.exit`
+- `scan.py` and `pixie16-parameter-scan` were not functional; only time
+  parameters are converted from ns to us
+- `pixie16-scope` could not select a slot; several CLIs parsed arguments
+  at import time
+- `Settings.from_file` on a `.set` file returned None
+- `convert_old_settings`: appended to existing json files, could write
+  settings and stats to the same file, failed with numpy 2 and `Path`
+  arguments
+- `OldSettings.OffsetVoltage` had the wrong sign
+- `Settings.from_dict` modified its input
+- `compare_module_setting` skipped module-level differences and keys
+  present on only one side, and failed for settings created with `from_dict`
+- `sort_events_by_channel` ignored `channel_list`
+- `read_list_mode_data` did not print the out-of-order hint
+- `data_rate` functions with a single path or an empty list
+- `read_mca_mode_data` failed (missing numpy import)
+- Empty files in a list of list-mode files are skipped
+- Corrupt event headers raise `CorruptDataError` instead of hanging
+- analyze: 1-D input in `get_fast_trigger_index`/`calculate_CFD`,
+  `calculate_CFD` default thresholds, rounding of L/G in
+  `calculate_filter`, `filter_range` handling, baseline window in
+  `compute_fast_trigger_validation` (included the pulse and skewed
+  energies), linearity fit without triggers
+- plot: `MCA` with `ax` and `pdf`, `CFD` filter units and CFD mark
+  pairing, `advindexing_roll` modifying its input
+- pixie16-binary-browser: start with matplotlib >= 3.9, single-channel
+  files, state when loading another file, stale trigger positions,
+  traces of different lengths
+- pixie16-coincidence: crashes for large delays, loading settings, and
+  loaded settings not used in the plot
 - pixie16-scope: crashes from concurrent calls into the C library and
   from filters that do not fit into the trace length
 - pixie16-scope: hardware parameters are applied asynchronously and only
