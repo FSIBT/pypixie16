@@ -212,6 +212,12 @@ class TestComputeFastTriggerValidation:
         assert all(len(t) == 0 for t in result["trigger_indices"])
         assert result["baseline_stats"]["baseline_index"] == int(2000 // 5 * 0.2)
 
+    def test_warning_uses_rich_markup(self, capsys):
+        self.run(make_exp_pulses(100, amplitude=0))
+        out = capsys.readouterr().out
+        assert "WARNING" in out
+        assert "[orange3]" not in out
+
     def test_energy_independent_of_baseline(self):
         """Energies must not change when a constant baseline is added."""
         energies = []

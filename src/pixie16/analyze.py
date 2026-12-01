@@ -25,6 +25,7 @@ Typical Usage
 from functools import wraps
 
 import numpy as np
+from rich import print
 
 
 def ensure_2d_array(f=None, *, keep=()):
