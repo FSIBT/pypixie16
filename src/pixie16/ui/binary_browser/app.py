@@ -170,8 +170,9 @@ class BinaryApp(BaseApp):
         if i == 2:  # MCA spectra
             if self.mca.update:
                 self.mca.fig.clear()
-                self.mca.axes = self.mca.fig.subplots(
-                    nrows=len(self.channels), sharex=True
+                # subplots returns a single Axes (not an array) for one channel
+                self.mca.axes = np.atleast_1d(
+                    self.mca.fig.subplots(nrows=len(self.channels), sharex=True)
                 )
                 # create list of energies for each channel
                 energies = defaultdict(list)

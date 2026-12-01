@@ -1,6 +1,7 @@
 """Offscreen tests for the binary browser (pixie16-binary-browser)."""
 
 import os
+import sys
 from pathlib import Path
 
 import matplotlib
@@ -16,7 +17,7 @@ from PyQt6.QtWidgets import QApplication  # noqa: E402
 from pixie16.ui.binary_browser.app import BinaryApp  # noqa: E402
 
 FILES = Path(__file__).parent.parent / "files" / "bin"
-SINGLE_CHANNEL = FILES / "pixie16-data-01.bin"  # channel 0 only, with traces
+SINGLE_CHANNEL = FILES / "split-01.bin"  # channel 9 only, with traces
 TWO_CHANNELS = FILES / "pixie16_binary_data-00.bin"  # channels 9 and 10, no traces
 
 
@@ -29,7 +30,16 @@ def qapp():
 
 
 @pytest.fixture
-def browser(qapp):
+def qt_exceptions(monkeypatch):
+    """Collect exceptions raised in Qt slots (PyQt passes them to sys.excepthook)."""
+    exceptions = []
+    monkeypatch.setattr(sys, "excepthook", lambda *args: exceptions.append(args[1]))
+    yield exceptions
+    assert exceptions == []
+
+
+@pytest.fixture
+def browser(qapp, qt_exceptions):
     window = BinaryApp(app=qapp)
     yield window
     window.close()
@@ -38,3 +48,16 @@ def browser(qapp):
 
 def test_start(browser):
     assert browser.channels == []
+
+
+def test_load_single_channel_file(browser):
+    browser.open_file(SINGLE_CHANNEL)
+    assert browser.channels == [9]
+    # fast trigger tab analysed the traces of channel 9
+    assert browser.fasttrigger.data_FPGA.shape[0] > 1
+    # MCA and trace tabs work with a single channel
+    browser.tab_change(2)
+    assert len(browser.mca.fig.axes) == 1
+    browser.dataview.selectRow(0)
+    browser.tab_change(1)
+    assert len(browser.traces.fig.axes) == 1
