@@ -3,6 +3,9 @@ FWHM Analysis Module for PIXIE-16 Scope
 Provides peak detection and Full Width Half Maximum analysis for spectrum data
 """
 
+from __future__ import annotations
+
+
 import numpy as np
 from typing import Optional, Any, Union
 import logging
