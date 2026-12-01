@@ -1,238 +1,125 @@
-"""
-Usage:
-    python run_tests.py all              # Run all tests
-    python run_tests.py fast             # Run fast tests only
-    python run_tests.py validation       # Run validation tests only
-    python run_tests.py hardware         # Run hardware manager tests
-    python run_tests.py integration      # Run integration tests
-    python run_tests.py coverage         # Run with coverage report
-    python run_tests.py parallel         # Run tests in parallel
-    python run_tests.py specific <test>  # Run specific test
+"""Headless tests for the pixie16-scope application.
+
+These run the real PixieScopeApp in dummy mode on the offscreen Qt
+platform; no hardware or XIA SDK is needed.
 """
 
-import sys
-import subprocess
-import argparse
-from pathlib import Path
+import os
+import signal
+import time
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest  # noqa: E402
+
+pytest.importorskip("PyQt6")
+pytest.importorskip("pyqtgraph")
+
+from PyQt6.QtCore import QThread  # noqa: E402
+from PyQt6.QtWidgets import QApplication  # noqa: E402
+
+from pixie16.ui.scope import app as app_module  # noqa: E402
+from pixie16.ui.scope.data_manager import DataSettingsManager  # noqa: E402
+
+BIN_DIR = os.path.join(os.path.dirname(__file__), "files", "bin")
+BIN_FILE = os.path.join(BIN_DIR, "pixie16_binary_data-00.bin")
 
 
-def run_command(cmd: list, description: str):
-    print(f"\n{'=' * 70}")
-    print(f"  {description}")
-    print(f"{'=' * 70}\n")
-
-    result = subprocess.run(cmd)
-
-    if result.returncode == 0:
-        print(f"\n✓ {description} completed successfully\n")
-    else:
-        print(f"\n✗ {description} failed with code {result.returncode}\n")
-
-    return result.returncode
+@pytest.fixture(scope="session")
+def qapp():
+    app = QApplication.instance() or QApplication([])
+    yield app
 
 
-def run_all_tests():
-    return run_command(
-        ["pytest", "test_pixie_scope_integration.py", "-v"], "Running All Tests"
+def process_events(qapp, seconds=0.0):
+    """Run the Qt event loop for (at least) the given time."""
+    deadline = time.monotonic() + seconds
+    qapp.processEvents()
+    while time.monotonic() < deadline:
+        qapp.processEvents()
+        time.sleep(0.005)
+    qapp.processEvents()
+
+
+def wait_until(qapp, predicate, timeout=5.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        qapp.processEvents()
+        if predicate():
+            return True
+        time.sleep(0.01)
+    qapp.processEvents()
+    return predicate()
+
+
+@pytest.fixture
+def make_scope(qapp, tmp_path, monkeypatch):
+    """Factory for dummy-mode scopes that are always closed afterwards."""
+    # Keep auto-save output and QSettings out of the user's directories
+    monkeypatch.setattr(
+        app_module,
+        "DataSettingsManager",
+        lambda: DataSettingsManager({"data_directory": str(tmp_path)}),
     )
-
-
-def run_fast_tests():
-    return run_command(
-        ["pytest", "test_pixie_scope_integration.py", "-v", "-m", "not slow"],
-        "Running Fast Tests Only",
-    )
-
-
-def run_validation_tests():
-    return run_command(
-        ["pytest", "test_pixie_scope_integration.py::TestParameterValidation", "-v"],
-        "Running Parameter Validation Tests",
-    )
-
-
-def run_hardware_tests():
-    return run_command(
-        ["pytest", "test_pixie_scope_integration.py::TestHardwareManager", "-v"],
-        "Running Hardware Manager Tests",
-    )
-
-
-def run_integration_tests():
-    return run_command(
-        [
-            "pytest",
-            "test_pixie_scope_integration.py::TestParameterControlsIntegration",
-            "test_pixie_scope_integration.py::TestSystemIntegration",
-            "-v",
-        ],
-        "Running Integration Tests",
-    )
-
-
-def run_with_coverage():
-    result = run_command(
-        [
-            "pytest",
-            "test_pixie_scope_integration.py",
-            "-v",
-            "--cov=pixie16.ui.scope",
-            "--cov-report=html",
-            "--cov-report=term-missing",
-        ],
-        "Running Tests with Coverage Analysis",
-    )
-
-    if result == 0:
-        print("Coverage report generated: htmlcov/index.html")
-
-    return result
-
-
-def run_parallel_tests():
-    return run_command(
-        ["pytest", "test_pixie_scope_integration.py", "-v", "-n", "auto"],
-        "Running Tests in Parallel",
-    )
-
-
-def run_specific_test(test_name: str):
-    return run_command(
-        ["pytest", f"test_pixie_scope_integration.py::{test_name}", "-v"],
-        f"Running Specific Test: {test_name}",
-    )
-
-
-def run_performance_tests():
-    return run_command(
-        ["pytest", "test_pixie_scope_integration.py::TestPerformance", "-v"],
-        "Running Performance Tests",
-    )
-
-
-def run_error_handling_tests():
-    return run_command(
-        ["pytest", "test_pixie_scope_integration.py::TestErrorHandling", "-v"],
-        "Running Error Handling Tests",
-    )
-
-
-def run_hardware_specs_tests():
-    return run_command(
-        ["pytest", "test_pixie_scope_integration.py::TestHardwareSpecifications", "-v"],
-        "Running Hardware Specifications Tests",
-    )
-
-
-def run_quick_check():
-    return run_command(
-        [
-            "pytest",
-            "test_pixie_scope_integration.py::TestParameterValidation::test_trigger_threshold_validation",
-            "test_pixie_scope_integration.py::TestHardwareManager::test_dummy_mode_initialization",
-            "test_pixie_scope_integration.py::TestSystemIntegration::test_complete_system_initialization",
-            "-v",
-        ],
-        "Running Quick Sanity Check",
-    )
-
-
-def list_all_tests():
-    return run_command(
-        ["pytest", "test_pixie_scope_integration.py", "--collect-only", "-q"],
-        "Listing All Available Tests",
-    )
-
-
-def run_with_debug():
-    return run_command(
-        [
-            "pytest",
-            "test_pixie_scope_integration.py",
-            "-vv",
-            "-s",
-            "--log-cli-level=DEBUG",
-        ],
-        "Running Tests with Debug Output",
-    )
-
-
-def main():
-    parser = argparse.ArgumentParser(
-        description="PIXIE-16 Scope Test Runner",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
-Examples:
-  python run_tests.py all                    # Run all tests
-  python run_tests.py fast                   # Skip slow tests
-  python run_tests.py validation             # Run validation tests only
-  python run_tests.py coverage               # Run with coverage
-  python run_tests.py specific TestName      # Run specific test
-  python run_tests.py quick                  # Quick sanity check
-  python run_tests.py list                   # List all tests
-        """,
-    )
-
-    parser.add_argument(
-        "command",
-        choices=[
-            "all",
-            "fast",
-            "validation",
-            "hardware",
-            "integration",
-            "coverage",
-            "parallel",
-            "specific",
-            "performance",
-            "error",
-            "specs",
-            "quick",
-            "list",
-            "debug",
-        ],
-        help="Test command to run",
-    )
-
-    parser.add_argument(
-        "test_name", nargs="?", help="Specific test name (for 'specific' command)"
-    )
-
-    args = parser.parse_args()
-
-    # Check if test file exists
-    test_file = Path("test_pixie_scope_integration.py")
-    if not test_file.exists():
-        print(f"Error: Test file '{test_file}' not found!")
-        print(f"Current directory: {Path.cwd()}")
-        return 1
-
-    # Route to appropriate function
-    commands = {
-        "all": run_all_tests,
-        "fast": run_fast_tests,
-        "validation": run_validation_tests,
-        "hardware": run_hardware_tests,
-        "integration": run_integration_tests,
-        "coverage": run_with_coverage,
-        "parallel": run_parallel_tests,
-        "performance": run_performance_tests,
-        "error": run_error_handling_tests,
-        "specs": run_hardware_specs_tests,
-        "quick": run_quick_check,
-        "list": list_all_tests,
-        "debug": run_with_debug,
+    old_handlers = {
+        sig: signal.getsignal(sig)
+        for sig in (signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGHUP", None))
+        if sig is not None
     }
+    scopes = []
 
-    if args.command == "specific":
-        if not args.test_name:
-            print("Error: Please provide a test name for 'specific' command")
-            print("Example: python run_tests.py specific TestParameterValidation")
-            return 1
-        return run_specific_test(args.test_name)
-    else:
-        return commands[args.command]()
+    def factory(channels=(0, 1, 2, 3)):
+        scope = app_module.PixieScopeApp(
+            dummy_mode=True, physical_slot=2, channels=list(channels)
+        )
+        scopes.append(scope)
+        return scope
+
+    yield factory
+
+    for scope in scopes:
+        scope.close()
+        scope.deleteLater()
+    process_events(qapp)
+    for sig, handler in old_handlers.items():
+        signal.signal(sig, handler)
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+@pytest.fixture
+def scope(make_scope):
+    return make_scope()
+
+
+def load_binary_file(qapp, scope, filename=BIN_FILE):
+    loader = scope.binary_loader
+    loader._start_background_loading(filename)
+    assert wait_until(qapp, loader.is_using_binary_data, timeout=10)
+    assert wait_until(qapp, lambda: not loader.loading_thread.isRunning())
+    return loader
+
+
+# --------------------------------------------------------------------------
+# startup, close and mode switching
+# --------------------------------------------------------------------------
+
+
+def test_startup_and_close(scope, qapp):
+    assert scope.current_mode == "list_mode"
+    assert scope.is_acquiring is False
+    scope.close()
+    process_events(qapp)
+    assert scope.is_acquiring is False
+
+
+@pytest.mark.parametrize("channels", [(0, 1, 2, 3), (2, 5)])
+def test_channel_list_unchanged_at_startup_and_mode_switch(make_scope, channels):
+    scope = make_scope(channels)
+    assert scope.channel_numbers == list(channels)
+
+    scope.mode_combo.setCurrentText("MCA Mode")
+    assert scope.current_mode == "mca_mode"
+    scope.mode_combo.setCurrentText("List Mode")
+    assert scope.current_mode == "list_mode"
+
+    assert scope.channel_numbers == list(channels)
+    assert scope.spectrum_tab.channels == list(channels)

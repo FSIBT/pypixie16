@@ -239,12 +239,6 @@ class PixieScopeApp(QMainWindow):
         self.left_layout.addWidget(control_panel)
 
         # Initialize with List Mode (TracesPlotter) by default
-        if 6 not in self.channel_numbers:
-            print(
-                f"WARNING: Channel 6 not in enabled channels {self.channel_numbers}, adding it..."
-            )
-            self.channel_numbers = list(self.channel_numbers) + [6]
-
         self.spectrum_tab = TracesPlotter(
             channels=self.channel_numbers,
             title="PIXIE-16 List Mode",
@@ -491,13 +485,6 @@ class PixieScopeApp(QMainWindow):
                 channels=self.channel_numbers, title="PIXIE-16 MCA Spectra"
             )
         elif self.current_mode == "list_mode":
-            # Ensure channel 6 is included for debugging
-            if 6 not in self.channel_numbers:
-                print(
-                    f"WARNING: Channel 6 not in enabled channels {self.channel_numbers}, adding it..."
-                )
-                self.channel_numbers = list(self.channel_numbers) + [6]
-
             self.spectrum_tab = TracesPlotter(
                 channels=self.channel_numbers,
                 title="PIXIE-16 List Mode",
