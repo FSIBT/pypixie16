@@ -7,6 +7,16 @@ from rich import print
 from .settings_class import Settings
 
 
+class _Missing:
+    """Marker for a key or list entry that only exists in one of the settings."""
+
+    def __repr__(self):
+        return "<missing>"
+
+
+MISSING = _Missing()
+
+
 def compare_dict(A, B, key_string):
     """Deep ompare two dictionarys.
 
@@ -23,23 +33,9 @@ def compare_dict(A, B, key_string):
 
     for key in all_keys:
         new_key_string = f"{key_string}/{key}"
-        valueA = A.get(key)
-        valueB = B.get(key)
-        if isinstance(valueA, dict) and isinstance(valueB, dict):
-            output += compare_dict(A[key], B[key], new_key_string)
-        elif isinstance(valueA, list) and isinstance(valueB, list):
-            output += compare_list(A[key], B[key], new_key_string)
-        elif isinstance(valueA, str | int | float) and isinstance(
-            valueB, str | int | float
-        ):
-            if valueA == valueB:
-                pass
-            else:
-                output.append([new_key_string, valueA, valueB])
-        else:
-            print(
-                f"[orange3]Warning[/] Unkown data types {type(valueA)} {type(valueB)}"
-            )
+        output += _compare_values(
+            A.get(key, MISSING), B.get(key, MISSING), new_key_string
+        )
     return output
 
 
@@ -56,24 +52,26 @@ def compare_list(A, B, key_string):
 
     output = []
 
-    for i, (valueA, valueB) in enumerate(itertools.zip_longest(A, B)):
-        new_key_string = f"{key_string}[{i}]"
-        if isinstance(valueA, dict) and isinstance(valueB, dict):
-            output += compare_dict(valueA, valueB, new_key_string)
-        elif isinstance(valueA, list) and isinstance(valueB, list):
-            output += compare_list(valueA, valueB, new_key_string)
-        elif isinstance(valueA, str | int | float) and isinstance(
-            valueB, str | int | float
-        ):
-            if valueA == valueB:
-                pass
-            else:
-                output.append([new_key_string, valueA, valueB])
-        else:
-            print(
-                f"[orange3]Warning[/] Unkown data types {type(valueA)} {type(valueB)}"
-            )
+    for i, (valueA, valueB) in enumerate(
+        itertools.zip_longest(A, B, fillvalue=MISSING)
+    ):
+        output += _compare_values(valueA, valueB, f"{key_string}[{i}]")
     return output
+
+
+def _compare_values(valueA, valueB, key_string):
+    """Compare two values, recursing into dicts and lists.
+
+    Values that only exist on one side (MISSING) or have different
+    types are reported as differences.
+    """
+    if isinstance(valueA, dict) and isinstance(valueB, dict):
+        return compare_dict(valueA, valueB, key_string)
+    if isinstance(valueA, list) and isinstance(valueB, list):
+        return compare_list(valueA, valueB, key_string)
+    if valueA == valueB:
+        return []
+    return [[key_string, valueA, valueB]]
 
 
 def compare_module_setting(A, B, quiet=False, channels=None, raw=False):
@@ -121,7 +119,7 @@ def compare_module_setting(A, B, quiet=False, channels=None, raw=False):
                         skip = False
                         break
                 if not skip:
-                    print(f"{key:<{keylen}} {val_a:>10} {val_b:>10}")
+                    print(f"{key:<{keylen}} {val_a!s:>10} {val_b!s:>10}")
         else:
             print("Settings are identical")
 
