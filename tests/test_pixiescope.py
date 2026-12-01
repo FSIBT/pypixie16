@@ -510,3 +510,42 @@ def test_settings_file_in_dummy_mode_says_values_only(scope):
     scope.load_settings_from_file(DEFAULT_SETTINGS)
     assert "values only" in scope.info_bar.text()
     assert scope.is_acquiring is False
+
+
+# --------------------------------------------------------------------------
+# SDK error visibility
+# --------------------------------------------------------------------------
+
+
+def test_sdk_errors_are_shown_in_status_bar(make_scope, qapp, monkeypatch):
+    import pixie16
+
+    handlers = []
+    monkeypatch.setattr(
+        pixie16.SDK, "add_error_handler", handlers.append, raising=False
+    )
+    monkeypatch.setattr(
+        pixie16.SDK, "remove_error_handler", handlers.remove, raising=False
+    )
+
+    scope = make_scope()
+    assert len(handlers) == 1
+
+    # check_return_code may call the handler from any thread
+    worker = threading.Thread(target=handlers[0], args=("PixieBootModule failed",))
+    worker.start()
+    worker.join()
+    assert wait_until(
+        qapp, lambda: "PixieBootModule failed" in scope.statusBar().currentMessage()
+    )
+
+    scope.close()
+    assert handlers == []
+
+
+def test_scope_starts_without_sdk_error_handler_support(make_scope, monkeypatch):
+    import pixie16
+
+    monkeypatch.delattr(pixie16.SDK, "add_error_handler", raising=False)
+    scope = make_scope()
+    assert scope._sdk_error_handler is None

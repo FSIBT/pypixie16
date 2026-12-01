@@ -125,6 +125,8 @@ class PixieHardwareManager:
 
 class PixieScopeApp(QMainWindow):
     shutdown_requested = pyqtSignal()
+    # Emitted (from any thread) with a message when an SDK call fails
+    sdk_error = pyqtSignal(str)
 
     def __init__(self, dummy_mode=False, physical_slot=2, channels=None):
         super().__init__()
@@ -204,8 +206,51 @@ class PixieScopeApp(QMainWindow):
         # Connect shutdown signal
         self.shutdown_requested.connect(self.manual_shutdown)
 
+        # Show SDK errors (the handler may be called from any thread; the
+        # queued signal brings the message to the GUI thread)
+        self.sdk_error.connect(self.show_sdk_error)
+        self._sdk_error_handler = None
+        self._register_sdk_error_handler()
+
         self.init_ui()
         self.setup_timers()
+
+    @staticmethod
+    def _sdk_module():
+        return getattr(px, "SDK", None) if px is not None else None
+
+    def _register_sdk_error_handler(self):
+        sdk = self._sdk_module()
+        if sdk is None or not hasattr(sdk, "add_error_handler"):
+            return
+        self._sdk_error_handler = self.sdk_error.emit
+        sdk.add_error_handler(self._sdk_error_handler)
+
+    def _unregister_sdk_error_handler(self):
+        if self._sdk_error_handler is None:
+            return
+        sdk = self._sdk_module()
+        if sdk is not None and hasattr(sdk, "remove_error_handler"):
+            try:
+                sdk.remove_error_handler(self._sdk_error_handler)
+            except Exception as e:
+                logger.warning(f"Could not remove SDK error handler: {e}")
+        self._sdk_error_handler = None
+
+    def show_status_message(self, message, error=False):
+        """Show a message in the status bar that stays until replaced."""
+        status_bar = self.statusBar()
+        status_bar.setStyleSheet(
+            "QStatusBar { color: white; background: #b00020; font-weight: bold; }"
+            if error
+            else ""
+        )
+        status_bar.showMessage(message)
+
+    def show_sdk_error(self, message):
+        """Show a failed SDK call prominently in the status bar."""
+        logger.error(f"SDK error: {message}")
+        self.show_status_message(f"SDK error: {message}", error=True)
 
     def setup_signal_handlers(self):
         def signal_handler(signum, frame):
@@ -1848,7 +1893,7 @@ class PixieScopeApp(QMainWindow):
                 self._reported_dropped_events = dropped
                 message = f"Display cannot keep up: skipped {dropped} events so far"
                 logger.warning(message)
-                self.statusBar().showMessage(message)
+                self.show_status_message(message)
 
             # Update live reader statistics
             if self.live_reader:
@@ -1906,7 +1951,7 @@ class PixieScopeApp(QMainWindow):
             )
             logger.warning(message)
             self.update_info_bar(message)
-            self.statusBar().showMessage(message)
+            self.show_status_message(message)
 
     def update_mca_channel_stats(self):
         try:
@@ -1987,6 +2032,7 @@ class PixieScopeApp(QMainWindow):
         try:
             print("Shutting down Complete PIXIE-16 Scope...")
             self.shutdown_in_progress = True
+            self._unregister_sdk_error_handler()
 
             # Close any secondary/child windows (detached plots, dialogs, etc.)
             for child in self.findChildren(QWidget):
