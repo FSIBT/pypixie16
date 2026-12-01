@@ -88,6 +88,7 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 - Tasks: improved queue management and status reporting frequency
 
 ### Fixed
+- pixie16-scope: the raw traces axis said volts but shows ADC counts
 - pixie16-scope: plots were not updated with the last events when a run
   or replay ended (a short replay showed nothing), and tabs opened after
   a run ended stayed empty

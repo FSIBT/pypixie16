@@ -317,7 +317,7 @@ class TracesPlotter(QWidget):
         layout.addWidget(controls_group)
         # Plot area
         self.raw_plot_widget = pg.PlotWidget()
-        self.raw_plot_widget.setLabel("left", "Amplitude (V)")
+        self.raw_plot_widget.setLabel("left", "Amplitude (ADC counts)")
         self.raw_plot_widget.setLabel("bottom", "Time (ns)")
         self.raw_plot_widget.setTitle("PIXIE-16 Raw Traces")
         self.raw_plot_widget.showGrid(True, True, alpha=0.3)

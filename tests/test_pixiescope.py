@@ -587,3 +587,9 @@ def test_tab_switch_after_replay_draws_traces(make_scope, qapp):
 
     x, y = plotter.raw_curves[9].getData()
     assert y is not None and len(y) > 0
+
+
+def test_raw_traces_axis_is_in_adc_counts(scope):
+    """The raw traces are plotted as ADC values, not volts."""
+    label = scope.spectrum_tab.raw_plot_widget.getAxis("left").labelText
+    assert label == "Amplitude (ADC counts)"
