@@ -310,7 +310,9 @@ class CoincidenceLogicTab(QWidget):
             or "nomachine" in os.environ.get("NX_CLIENT", "").lower()
         )
         interval = 500 if is_remote_desktop else 100
-        self.update_timer.start(interval)
+        # Only set the interval here; the timer runs while acquiring or
+        # replaying (TracesPlotter.start_live_updates starts it).
+        self.update_timer.setInterval(interval)
         print(
             f"PIXIE-16 Binary Logic initialized - Ch{self.channel_a}(A) vs Ch{self.channel_b}(B), timer: {interval}ms"
         )
@@ -465,15 +467,14 @@ class CoincidenceLogicTab(QWidget):
         return widget
 
     def on_tab_activated(self):
-        parent_app = self.parent()
-        while parent_app and not hasattr(parent_app, "is_acquiring"):
-            parent_app = parent_app.parent()
+        # The owning TracesPlotter knows whether data is coming in (live
+        # acquisition or replay); its flag is cleared before the sidebar is
+        # restored on stop, unlike the app's is_acquiring.
+        plotter = self.parent()
+        while plotter and not hasattr(plotter, "live_updates_active"):
+            plotter = plotter.parent()
 
-        if (
-            parent_app
-            and hasattr(parent_app, "is_acquiring")
-            and parent_app.is_acquiring
-        ):
+        if plotter is not None and plotter.live_updates_active:
             if not self.update_timer.isActive():
                 # Use remote desktop detection for timer interval
                 is_remote_desktop = (

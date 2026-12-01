@@ -111,6 +111,25 @@ def test_startup_and_close(scope, qapp):
     assert scope.is_acquiring is False
 
 
+def test_plot_timers_only_run_while_acquiring(scope, qapp):
+    plotter = scope.spectrum_tab
+    coincidence = plotter.coincidence_tab
+
+    def active():
+        return plotter.update_timer.isActive() or coincidence.update_timer.isActive()
+
+    assert not active()
+    for index in range(plotter.tab_widget.count()):
+        plotter.tab_widget.setCurrentIndex(index)
+        process_events(qapp)
+        assert not active(), plotter.tab_widget.tabText(index)
+
+    scope.start_acquisition()
+    assert plotter.update_timer.isActive()
+    scope.stop_acquisition()
+    assert not active()
+
+
 @pytest.mark.parametrize("channels", [(0, 1, 2, 3), (2, 5)])
 def test_channel_list_unchanged_at_startup_and_mode_switch(make_scope, channels):
     scope = make_scope(channels)

@@ -182,6 +182,8 @@ class TracesPlotter(QWidget):
 
         # Update timer
         self.update_timer = QTimer(self)  # Add self as parent
+        # True between start_live_updates() and stop_live_updates()
+        self.live_updates_active = False
         self.update_timer.timeout.connect(self.update_plots)
         self.update_timer.setSingleShot(False)
 
@@ -513,9 +515,10 @@ class TracesPlotter(QWidget):
         current_tab = self.tab_widget.widget(index)
         tab_name = self.tab_widget.tabText(index)
 
-        # Only run compute-intensive updates for active tab
+        # Only run compute-intensive updates for active tab, and only while
+        # data is coming in (acquisition or replay)
         if tab_name in ["Raw Traces", "Single Channel Analysis"]:
-            if not self.update_timer.isActive():
+            if self.live_updates_active and not self.update_timer.isActive():
                 is_remote_desktop = (
                     os.environ.get("NXSESSIONID") is not None
                     or "nomachine" in os.environ.get("NX_CLIENT", "").lower()
@@ -2788,6 +2791,7 @@ class TracesPlotter(QWidget):
             self.channel_combo.addItem(f"Ch {ch}")
 
     def start_live_updates(self):
+        self.live_updates_active = True
         if hasattr(self, "histogram_tab") and hasattr(
             self.histogram_tab, "start_live_updates"
         ):
@@ -2817,6 +2821,7 @@ class TracesPlotter(QWidget):
             pass
 
     def stop_live_updates(self):
+        self.live_updates_active = False
         # Stop histogram updates if histogram tab exists
         if hasattr(self, "histogram_tab") and hasattr(
             self.histogram_tab, "stop_live_updates"
