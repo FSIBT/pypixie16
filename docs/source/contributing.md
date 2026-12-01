@@ -8,14 +8,25 @@ just bug-report or enhancement requests are also a good way to contribute.
 
 ## Coding guidelines
 
-We use black to format our code and pre-commit to ensure that all
-commits run black before being commited.
+We use [ruff](https://docs.astral.sh/ruff/) to lint and format the code,
+and pre-commit to run it on every commit.
 
-Also please run the tests using
+Please run the tests before submitting any code:
 ```
+pip install -e ".[test]"
 python -m pytest
 ```
-before submitting any code.
+or, with [uv](https://docs.astral.sh/uv/), `uv sync --extra test` and
+`uv run pytest`. The GUI tests run without a display if you set
+`QT_QPA_PLATFORM=offscreen`.
+
+Tests that need a Pixie-16 crate are marked with
+`@pytest.mark.hardware` and are skipped unless you run
+`python -m pytest --hardware`; they never run in CI.
+
+GitHub Actions runs the tests on Linux, Windows and macOS for all
+supported Python versions, checks the code with ruff, and builds the
+documentation for every push and pull request.
 
 To get a copy of the repository, you can clone it using
 

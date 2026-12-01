@@ -19,7 +19,7 @@ for a 1d scan and two groups for a 2d scan. `<module>` is the module
 number (0, 1, ...), `--slots` lists the slots of the modules in the
 crate (default: 2).
 
-For time parameters (unit μs in `--list-parameters`), start, stop and
+For time parameters (unit us in `--list-parameters`), start, stop and
 step are given in ns. All other parameters, e.g. `TRIGGER_THRESHOLD`,
 are used as given.
 
