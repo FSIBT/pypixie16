@@ -99,6 +99,7 @@ direclty, but use in some of our calls. For example,
 
 __all__ = [
     "acquire_adc_trace",
+    "add_error_handler",
     "adjust_offsets",
     "baseline_cut_finder",
     "boot_module",
@@ -116,6 +117,7 @@ __all__ = [
     "read_single_channel_parameter",
     "read_single_module_parameter",
     "read_statistics_from_module",
+    "remove_error_handler",
     "save_dsp_parameters_as_json",
     "set_DACs",
     "start_histogram_run",
@@ -127,17 +129,20 @@ __all__ = [
     "converter_ulong_to_IEEE754",
 ]
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 import ctypes
 import logging
 import os
 from pathlib import Path
 import sys
+import threading
 from typing import Union, Optional
 from collections.abc import Iterable as Iterable_type
 from unittest.mock import MagicMock
 
 import numpy as np
+from rich.console import Console
+from rich.markup import escape
 
 from . import config
 
@@ -273,12 +278,74 @@ def converter_ulong_to_IEEE754(x: ctypes.c_uint32) -> float:
     return b.contents
 
 
-def check_return_code(return_code: int, function: str) -> None:
+_error_handlers: list[Callable[[str], None]] = []
+_error_handlers_lock = threading.Lock()
+_stderr = Console(stderr=True)
+
+
+def add_error_handler(handler: Callable[[str], None]) -> None:
+    """Register a function that gets called for every SDK error.
+
+    The handler is called with a human-readable error message whenever
+    a call into XIA's library fails (see `check_return_code`), e.g. to
+    show the error in a GUI. Errors never raise exceptions, so this is
+    the way to get notified about them.
+
+    Handlers may be called from any thread (whichever thread made the
+    failing SDK call). GUI code needs to hand the message over to its
+    GUI thread itself, e.g. with a Qt signal. An exception raised by a
+    handler is logged and otherwise ignored.
+
+    Adding the same handler twice has no effect.
+
+    Parameters
+    ----------
+    handler
+        Function that takes the error message as its only argument.
+    """
+    with _error_handlers_lock:
+        if handler not in _error_handlers:
+            _error_handlers.append(handler)
+
+
+def remove_error_handler(handler: Callable[[str], None]) -> None:
+    """Remove a handler that was registered with `add_error_handler`.
+
+    Removing a handler that is not registered has no effect.
+    """
+    with _error_handlers_lock:
+        if handler in _error_handlers:
+            _error_handlers.remove(handler)
+
+
+def _report_error(message: str) -> None:
+    """Make an error visible: log it, print it to stderr, call the handlers."""
+    log.error(message)
+    _stderr.print(f"[bold red]ERROR[/] {escape(message)}", highlight=False)
+
+    with _error_handlers_lock:
+        handlers = list(_error_handlers)
+    for handler in handlers:
+        try:
+            handler(message)
+        except Exception:
+            log.exception(f"SDK error handler {handler!r} failed")
+
+
+def _return_code_text(return_code: int) -> str:
+    """Return XIA's description of a return code (without the NUL padding)."""
+    buffer = ctypes.create_string_buffer(1024)
+    SDK.PixieGetReturnCodeText(return_code, buffer, 1024)
+    # .value stops at the first NUL byte
+    return buffer.value.decode("utf8", errors="replace").strip()
+
+
+def check_return_code(return_code: int, function: str) -> bool:
     """Checks that the API call's return code didn't return an error.
 
-    Note
-    ----
-    Copied from XIA's python example.
+    On an error the message is logged, printed in red to stderr and
+    passed to all handlers registered with `add_error_handler`. No
+    exception is raised.
 
     Parameters
     ----------
@@ -286,16 +353,24 @@ def check_return_code(return_code: int, function: str) -> None:
         Value returned by XIA SDK library
     function
         Name of the function that produced the error code
+
+    Returns
+    -------
+    bool
+        True if the call was successful, False on error.
     """
 
     if isinstance(return_code, MagicMock):
-        return
-    if return_code < 0:
-        msg = ctypes.create_string_buffer(1024, 1024)
-        SDK.PixieGetReturnCodeText(return_code, msg, 1024)
+        return True
+    if return_code >= 0:
+        return True
 
-        msg = "".join(x.decode() for x in msg if x).strip()
-        log.error(f"{function} failed with Error Code {return_code} : {msg}.")
+    text = _return_code_text(return_code)
+    message = f"{function} failed with error code {return_code}"
+    if text:
+        message += f": {text}"
+    _report_error(message)
+    return False
 
 
 def acquire_adc_trace(module: int) -> list[np.ndarray]:

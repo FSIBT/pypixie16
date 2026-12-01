@@ -3,6 +3,7 @@
 import subprocess
 import sys
 import textwrap
+from unittest import mock
 
 import pytest
 
@@ -30,6 +31,8 @@ MOCK_CALLS = textwrap.dedent(
 
     calls = {
         "acquire_adc_trace": (0,),
+        "add_error_handler": (print,),
+        "remove_error_handler": (print,),
         "adjust_offsets": (0,),
         "baseline_cut_finder": (0, 0),
         "boot_module": (setting, com, sp, dsp_code, dsp_var, 0),
@@ -73,7 +76,8 @@ def test_every_sdk_function_is_safe_in_mock_mode():
         timeout=120,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "error" not in result.stdout.lower(), result.stdout
+    assert "ERROR" not in result.stderr, result.stderr
+    assert "error" not in result.stdout.replace("_error_", ""), result.stdout
     for name in SDK.__all__:
         assert f"OK {name}\n" in result.stdout
 
@@ -99,3 +103,78 @@ def test_all_lists_every_documented_sdk_wrapper():
     } - {"python name"}
     assert "copy_DSP_parameters" in documented
     assert documented <= set(SDK.__all__)
+
+
+@pytest.fixture
+def failing_sdk(monkeypatch):
+    """A fake C-library whose error text is NUL padded like XIA's."""
+    fake = mock.MagicMock()
+
+    def return_code_text(code, buffer, size):
+        buffer.raw = b"Something went wrong" + b"\x00" * (size - 20)
+        return 0
+
+    fake.PixieGetReturnCodeText.side_effect = return_code_text
+    fake.Pixie16EndRun.return_value = -3
+    monkeypatch.setattr(SDK, "SDK", fake)
+    return fake
+
+
+@pytest.fixture
+def handler_list(monkeypatch):
+    monkeypatch.setattr(SDK, "_error_handlers", [])
+
+
+def test_check_return_code_success(failing_sdk, handler_list, capsys):
+    handler = mock.Mock()
+    SDK.add_error_handler(handler)
+    assert SDK.check_return_code(0, "f") is True
+    assert SDK.check_return_code(1, "f") is True
+    handler.assert_not_called()
+    assert capsys.readouterr().err == ""
+
+
+def test_check_return_code_reports_error(failing_sdk, handler_list, capsys):
+    messages = []
+    SDK.add_error_handler(messages.append)
+
+    assert SDK.check_return_code(-3, "end_run") is False
+
+    assert messages == ["end_run failed with error code -3: Something went wrong"]
+    assert "\x00" not in messages[0]
+    err = capsys.readouterr().err
+    assert "ERROR" in err
+    assert "end_run failed with error code -3: Something went wrong" in err
+
+
+def test_sdk_wrapper_calls_handler(failing_sdk, handler_list):
+    messages = []
+    SDK.add_error_handler(messages.append)
+    SDK.end_run(0)
+    assert len(messages) == 1
+    assert messages[0].startswith("end_run failed with error code -3")
+
+
+def test_failing_handler_does_not_break_sdk_call(failing_sdk, handler_list):
+    def broken(message):
+        raise RuntimeError("handler bug")
+
+    messages = []
+    SDK.add_error_handler(broken)
+    SDK.add_error_handler(messages.append)
+
+    assert SDK.check_return_code(-3, "end_run") is False
+    assert len(messages) == 1
+
+
+def test_add_and_remove_error_handler(failing_sdk, handler_list):
+    handler = mock.Mock()
+    SDK.add_error_handler(handler)
+    SDK.add_error_handler(handler)  # registering twice has no effect
+    SDK.check_return_code(-3, "f")
+    assert handler.call_count == 1
+
+    SDK.remove_error_handler(handler)
+    SDK.remove_error_handler(handler)  # removing twice is fine
+    SDK.check_return_code(-3, "f")
+    assert handler.call_count == 1
