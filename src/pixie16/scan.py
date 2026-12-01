@@ -4,10 +4,13 @@ During the parameter scan, one or two settings are changed and a MCA
 histogram. The histogram is integrated and plotted against the
 parameter.
 
+Scan values (start, stop, step) of time parameters (unit μs in
+`PARAMETERS`) are given in ns and converted to μs for the pixie16. All
+other parameters are used as given, in the unit listed in `PARAMETERS`.
+
 """
 
 from dataclasses import dataclass
-import sys
 import time
 from typing import Optional
 
@@ -54,6 +57,44 @@ PARAMETERS = [
     ["VetoStretch", "μs", "?"],
 ]
 PARAMETER_NAMES = [x[0] for x in PARAMETERS]
+PARAMETER_UNITS = {x[0]: x[1] for x in PARAMETERS}
+
+
+def is_time_parameter(name: str) -> bool:
+    """Return True if the pixie16 uses μs for this parameter."""
+    return PARAMETER_UNITS.get(name) == "μs"
+
+
+def scan_unit(name: str) -> str | None:
+    """Return the unit used for scan values of a parameter (None if unitless)."""
+    if is_time_parameter(name):
+        return "ns"
+    unit = PARAMETER_UNITS.get(name)
+    if unit == "None":
+        return None
+    return unit
+
+
+def to_pixie_value(name: str, value: float) -> float:
+    """Convert a scan value to the value the pixie16 expects (ns -> μs for times)."""
+    if is_time_parameter(name):
+        return value * 1e-3
+    return value
+
+
+def from_pixie_value(name: str, value: float) -> float:
+    """Convert a value read from the pixie16 to scan units (μs -> ns for times)."""
+    if is_time_parameter(name):
+        return value * 1e3
+    return value
+
+
+def check_parameter_name(name: str) -> None:
+    """Raise a ValueError if `name` cannot be scanned."""
+    if name not in PARAMETER_NAMES:
+        raise ValueError(
+            f"parameter {name} not known. Needs to be one of {','.join(PARAMETER_NAMES)}"
+        )
 
 
 @dataclass
@@ -69,9 +110,33 @@ class ScanParameter:
 
     def range(self) -> np.ndarray:
         """Return the values that should be scanned."""
-        return np.linspace(
-            self.start, self.stop, (self.stop - self.start) / self.step + 1
+        if self.step <= 0:
+            raise ValueError(f"step needs to be positive, got {self.step}")
+        if self.stop < self.start:
+            raise ValueError(f"stop ({self.stop}) is smaller than start ({self.start})")
+        num = int(round((self.stop - self.start) / self.step)) + 1
+        return np.linspace(self.start, self.stop, num)
+
+    def label(self) -> str:
+        """Axis label including the unit of the scan values."""
+        label = f"M{self.module}-ch{self.channel} {self.name}"
+        unit = scan_unit(self.name)
+        if unit:
+            label += f" [{unit}]"
+        return label
+
+    def set(self, value: float) -> float:
+        """Set the parameter on the pixie16 (value in scan units).
+
+        Returns the value read back from the pixie16 in scan units.
+        """
+        readback = control.set_channel_parameter(
+            self.name, to_pixie_value(self.name, value), self.module, self.channel
         )
+        try:
+            return from_pixie_value(self.name, float(readback))
+        except TypeError:  # e.g. mocked pixie16
+            return value
 
 
 def parameter_scan_1d(
@@ -84,11 +149,7 @@ def parameter_scan_1d(
 
     This function assumes that the pixie16 is already booted and ready to take MCA data.
     """
-    if parameter.name not in PARAMETER_NAMES:
-        print(
-            f"ERROR: parameter {parameter.name} not known. Needs ot be one of {','.join(PARAMETER_NAMES)}"
-        )
-        sys.exit(1)
+    check_parameter_name(parameter.name)
 
     if title is None:
         title = "1d-Scan"
@@ -100,12 +161,10 @@ def parameter_scan_1d(
     fig, ax = plt.subplots()
 
     with Progress() as progress:
-        task = progress.add_task(total=len(myrange))
+        task = progress.add_task("Scan", total=len(myrange))
         for x in myrange:
             progress.update(task, description=f"Value: {x:.1f} ->")
-            value = control.set_channel_parameter(
-                parameter.name, x * 1e-3, parameter.module, parameter.channel
-            )
+            value = parameter.set(x)
             X.append(value)
 
             time.sleep(dwelltime)
@@ -117,15 +176,13 @@ def parameter_scan_1d(
                 # Check Run Status
                 plt.pause(1)
                 check = control.check_run_status()
-            out = control.read_histograms((parameter.module, parameter.channel))
+            out = control.read_histograms([(parameter.module, parameter.channel)])
             Y.append(np.sum(out))
 
             ax.clear()
             ax.set_title(title)
             ax.plot(X, Y, ".-")
-            ax.set_xlabel(
-                f"M{parameter.module}-ch{parameter.channel} {parameter.name} [ns]"
-            )
+            ax.set_xlabel(parameter.label())
             ax.set_ylabel("counts")
             fig.canvas.draw()
             plt.pause(0.001)
@@ -152,12 +209,8 @@ def parameter_scan_2d(
 
     The data plotted will be from moduleB/channelB.
     """
-    for parameter in [parameterA.name, parameterB.name]:
-        if parameter not in PARAMETER_NAMES:
-            print(
-                f"ERROR: parameter {parameter.name} not known. Needs ot be one of {','.join(PARAMETER_NAMES)}"
-            )
-            sys.exit(1)
+    for parameter in [parameterA, parameterB]:
+        check_parameter_name(parameter.name)
 
     if title is None:
         title = "2d-Scan"
@@ -172,16 +225,12 @@ def parameter_scan_2d(
     fig, ax = plt.subplots()
 
     with Progress() as progress:
-        task = progress.add_task(total=len(myrangeA) * len(myrangeB))
+        task = progress.add_task("Scan", total=len(myrangeA) * len(myrangeB))
         for i, x in enumerate(myrangeA):
-            Xvalue = control.set_channel_parameter(
-                parameterA.name, x * 1e-3, parameterA.module, parameterA.channel
-            )
+            Xvalue = parameterA.set(x)
             for j, y in enumerate(myrangeB):
-                progress.update(description=f"X={x:.1f} Y={y:.1f} ->")
-                Yvalue = control.set_channel_parameter(
-                    parameterB.name, y * 1e-3, parameterB.module, parameterB.channel
-                )
+                progress.update(task, description=f"X={x:.1f} Y={y:.1f} ->")
+                Yvalue = parameterB.set(y)
                 X.append(Xvalue)
                 Y.append(Yvalue)
 
@@ -194,7 +243,7 @@ def parameter_scan_2d(
                     # Check Run Status
                     plt.pause(1)
                     check = control.check_run_status()
-                out = control.read_histograms((parameterB.module, parameterB.channel))
+                out = control.read_histograms([(parameterB.module, parameterB.channel)])
                 Z[i, j] = np.sum(out)
 
                 ax.clear()
@@ -204,12 +253,8 @@ def parameter_scan_2d(
                     origin="lower",
                     extent=[myrangeA[0], myrangeA[-1], myrangeB[0], myrangeB[-1]],
                 )
-                ax.set_xlabel(
-                    f"M{parameterA.module}-ch{parameterA.channel} {parameterA.name} [ns]"
-                )
-                ax.set_ylabel(
-                    f"M{parameterB.module}-ch{parameterB.channel} {parameterB.name} [ns]"
-                )
+                ax.set_xlabel(parameterA.label())
+                ax.set_ylabel(parameterB.label())
                 fig.canvas.draw()
                 plt.pause(0.001)
                 progress.advance(task)
