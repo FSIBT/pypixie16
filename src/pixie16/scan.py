@@ -4,8 +4,8 @@ During the parameter scan, one or two settings are changed and a MCA
 histogram. The histogram is integrated and plotted against the
 parameter.
 
-Scan values (start, stop, step) of time parameters (unit μs in
-`PARAMETERS`) are given in ns and converted to μs for the pixie16. All
+Scan values (start, stop, step) of time parameters (unit us in
+`PARAMETERS`) are given in ns and converted to us for the pixie16. All
 other parameters are used as given, in the unit listed in `PARAMETERS`.
 
 """
@@ -21,48 +21,48 @@ from rich.progress import Progress
 from . import control
 
 PARAMETERS = [
-    ["TRIGGER_RISETIME", "μs", "FASTLENGTH"],
-    ["TRIGGER_FLATTOP", "μs", "FASTGAP"],
+    ["TRIGGER_RISETIME", "us", "FASTLENGTH"],
+    ["TRIGGER_FLATTOP", "us", "FASTGAP"],
     ["TRIGGER_THRESHOLD", "ADC units", "FASTTHRESH"],
-    ["ENERGY_RISETIME", "μs", "SLOWLENGTH"],
-    ["ENERGY_FLATTOP", "μs", "SLOWGAP"],
-    ["TAU", "μs", "PREAMPTAU"],
-    ["TRACE_LENGTH", "μs", "TRACELENGTH"],
-    ["TRACE_DELAY", "μs", "TRIGGERDELAY"],
+    ["ENERGY_RISETIME", "us", "SLOWLENGTH"],
+    ["ENERGY_FLATTOP", "us", "SLOWGAP"],
+    ["TAU", "us", "PREAMPTAU"],
+    ["TRACE_LENGTH", "us", "TRACELENGTH"],
+    ["TRACE_DELAY", "us", "TRIGGERDELAY"],
     ["VOFFSET", "V", "OFFSETDAC"],
-    ["XDT", "μs", "XWAIT"],
+    ["XDT", "us", "XWAIT"],
     ["BASELINE_PERCENT", "%", "BASELINEPERCENT"],
     ["EMIN", "None", "ENERGYLOW"],
     ["BINFACTOR", "None", "LOG2EBIN"],
     ["CHANNEL_CSRA", "bit pattern", "CHANCSRA"],
     ["CHANNEL_CSRB", "bit pattern", "CHANCSRB"],
     ["BLCUT", "None", "BLCUT"],
-    ["FASTTRIGBACKLEN", "μs", "FASTTRIGBACKLEN"],
-    ["CFDDelay", "μs", "CFDDELAY"],
+    ["FASTTRIGBACKLEN", "us", "FASTTRIGBACKLEN"],
+    ["CFDDelay", "us", "CFDDELAY"],
     ["CFDScale", "None", "CFDSCALE"],
-    ["QDCLen0", "μs", "QDCLEN0"],
-    ["QDCLen1", "μs", "QDCLEN1"],
-    ["QDCLen2", "μs", "QDCLEN2"],
-    ["QDCLen3", "μs", "QDCLEN3"],
-    ["QDCLen4", "μs", "QDCLEN4"],
-    ["QDCLen5", "μs", "QDCLEN5"],
-    ["QDCLen6", "μs", "QDCLEN6"],
-    ["QDCLen7", "μs", "QDCLEN7"],
-    ["ExtTrigStretch", "μs", "EXTTRIGSTRETCH"],
+    ["QDCLen0", "us", "QDCLEN0"],
+    ["QDCLen1", "us", "QDCLEN1"],
+    ["QDCLen2", "us", "QDCLEN2"],
+    ["QDCLen3", "us", "QDCLEN3"],
+    ["QDCLen4", "us", "QDCLEN4"],
+    ["QDCLen5", "us", "QDCLEN5"],
+    ["QDCLen6", "us", "QDCLEN6"],
+    ["QDCLen7", "us", "QDCLEN7"],
+    ["ExtTrigStretch", "us", "EXTTRIGSTRETCH"],
     ["MultiplicityMaskL", "bit pattern", "MULTIPLICITYMASKL"],
     ["MultiplicityMaskH", "bit pattern", "MULTIPLICITYMASKH"],
-    ["ExternDelayLen", "μs", "EXTERNDELAYLEN"],
-    ["FtrigoutDelay", "μs", "FTRIGOUTDELAY"],
-    ["ChanTrigStretch", "μs", "?"],
-    ["VetoStretch", "μs", "?"],
+    ["ExternDelayLen", "us", "EXTERNDELAYLEN"],
+    ["FtrigoutDelay", "us", "FTRIGOUTDELAY"],
+    ["ChanTrigStretch", "us", "?"],
+    ["VetoStretch", "us", "?"],
 ]
 PARAMETER_NAMES = [x[0] for x in PARAMETERS]
 PARAMETER_UNITS = {x[0]: x[1] for x in PARAMETERS}
 
 
 def is_time_parameter(name: str) -> bool:
-    """Return True if the pixie16 uses μs for this parameter."""
-    return PARAMETER_UNITS.get(name) == "μs"
+    """Return True if the pixie16 uses us for this parameter."""
+    return PARAMETER_UNITS.get(name) == "us"
 
 
 def scan_unit(name: str) -> str | None:
@@ -76,14 +76,14 @@ def scan_unit(name: str) -> str | None:
 
 
 def to_pixie_value(name: str, value: float) -> float:
-    """Convert a scan value to the value the pixie16 expects (ns -> μs for times)."""
+    """Convert a scan value to the value the pixie16 expects (ns -> us for times)."""
     if is_time_parameter(name):
         return value * 1e-3
     return value
 
 
 def from_pixie_value(name: str, value: float) -> float:
-    """Convert a value read from the pixie16 to scan units (μs -> ns for times)."""
+    """Convert a value read from the pixie16 to scan units (us -> ns for times)."""
     if is_time_parameter(name):
         return value * 1e3
     return value

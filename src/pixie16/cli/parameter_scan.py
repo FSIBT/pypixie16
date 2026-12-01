@@ -6,8 +6,8 @@ Usage:
 
 Loads the settingfile and then scans one or two pixie16 parameters.
 
-For time parameters (unit μs in --list-parameters), start, stop and
-step are given in ns and will be converted to μs internally. All other
+For time parameters (unit us in --list-parameters), start, stop and
+step are given in ns and will be converted to us internally. All other
 parameters are used as given. <module> is the module number (0, 1, ...),
 not the slot.
 
