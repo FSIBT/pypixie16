@@ -147,8 +147,31 @@ log = logging.getLogger(__name__)
 SDK = None
 
 
+class _MockLibrary:
+    """Stand-in for XIA's C-library when it cannot be loaded.
+
+    Every library function is a MagicMock that returns 0 (success) and
+    does not touch its arguments, so output buffers keep their initial
+    (zero) values. This keeps all wrappers in this module safe to call
+    without the SDK: no segfaults from pointers to mock objects and no
+    comparisons of mock objects with numbers.
+    """
+
+    def __getattr__(self, name: str) -> MagicMock:
+        if name.startswith("_"):
+            raise AttributeError(name)
+        func = MagicMock(name=f"Mock of XIA's {name}", return_value=0)
+        setattr(self, name, func)
+        return func
+
+
+def is_mocked() -> bool:
+    """Return True if XIA's library is replaced by a mock (no SDK available)."""
+    return isinstance(SDK, _MockLibrary)
+
+
 def load_library() -> bool:
-    """Loads the C-library or a MagidMock in case the library is not available.
+    """Loads the C-library or a mock in case the library is not available.
 
     Returns True on success, else False.
     """
@@ -168,7 +191,7 @@ def load_library() -> bool:
         return True
 
     except:
-        SDK = MagicMock(name="Mock of XIA's C-library")
+        SDK = _MockLibrary()
         return False
 
 
