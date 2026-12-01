@@ -302,7 +302,7 @@ def MCA(
     if title:
         ax.set_title(title)
     if pdf:
-        pdf.savefig(fig)
+        pdf.savefig(ax.figure)
     if ax_orig is None:
         plt.close(fig)
 
