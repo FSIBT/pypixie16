@@ -82,3 +82,25 @@ class TestCFD:
         # filter output is shorter by (2L+G-1) FPGA cycles = 145 samples
         assert len(ff[0].get_ydata()) == 500 - (2 * 10 + 10 - 1) * 5
         plt.close(fig)
+
+    def test_cfd_marks_stay_with_their_trace(self):
+        """A trace without CFD time must not shift/drop the following traces."""
+        events = make_cfd_events([1000, 0, 2000])
+        _, cfdtime, _, _ = pixie16.analyze.calculate_CFD(
+            np.array([e.trace for e in events]),
+            CFD_threshold=10,
+            FF_threshold=100,
+            Lf=0.1,
+            Gf=0.1,
+            FF_delay=20,
+            w=0.3125,
+        )
+        assert cfdtime[1] is None
+
+        fig, ax = plt.subplots()
+        pixie16.plot.CFD(events, make_cfd_settings(), ax=ax, plot_options="CFD")
+        cfd_lines = [line for line in ax.lines if line.get_label() == "CFD"]
+        assert len(cfd_lines) == 3
+        marks = [line for line in ax.lines if line.get_marker() == "."]
+        assert [m.get_xdata()[0] for m in marks] == [cfdtime[0], cfdtime[2]]
+        plt.close(fig)
