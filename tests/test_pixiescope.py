@@ -608,3 +608,19 @@ def test_binary_validation_accepts_all_header_lengths(tmp_path, header_length):
     path = tmp_path / "events.bin"
     path.write_bytes(struct.pack(f"<{len(words)}I", *words))
     assert BinaryFileLoader._validate_binary_file(str(path)) is None
+
+
+def test_failed_settings_load_restarts_running_acquisition(scope, monkeypatch):
+    """A run stopped to load a settings file is restarted even on error."""
+
+    def broken(file_path):
+        raise ValueError("bad settings file")
+
+    monkeypatch.setattr(scope.pixie_hw, "apply_settings_file", broken)
+    scope.start_acquisition()
+    assert scope.is_acquiring is True
+
+    scope.load_settings_from_file(DEFAULT_SETTINGS)
+
+    assert scope.is_acquiring is True
+    scope.stop_acquisition()

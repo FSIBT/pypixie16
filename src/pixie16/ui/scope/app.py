@@ -1268,6 +1268,7 @@ class PixieScopeApp(QMainWindow):
             logger.error(f"Error loading default settings: {e}")
 
     def load_settings_from_file(self, file_path=None):
+        was_acquiring = False
         try:
             if not file_path:
                 from PyQt6.QtWidgets import QFileDialog
@@ -1300,12 +1301,13 @@ class PixieScopeApp(QMainWindow):
                 self.update_info_bar(
                     f"Loaded settings from {name} (no hardware: values only)"
                 )
-
-            if was_acquiring:
-                self.start_acquisition()
         except Exception as e:
             self.update_info_bar(f"Error loading settings: {e}")
             logger.error(f"Error loading settings from file: {e}")
+        finally:
+            # Restart the run we stopped, even if loading the file failed
+            if was_acquiring and not self.is_acquiring:
+                self.start_acquisition()
 
     def update_info_bar(self, message):
         mode_status = "DUMMY MODE - " if self.dummy_mode else ""
