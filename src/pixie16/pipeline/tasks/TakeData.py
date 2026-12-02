@@ -1,5 +1,4 @@
 import time
-import typing
 
 import numpy as np
 
@@ -7,8 +6,8 @@ from .. import task
 from ... import control
 
 
-PAUSE: float = 0.5
-THRESHOLD: int = 64 * 1024
+PAUSE: float = 0.01  # wait between FIFO reads when there is not enough data
+THRESHOLD: int = 64 * 1024  # minimum number of words to read from a FIFO
 BOOT_PATTERN: int = 0x7F
 DEFAULT_RUNTIME: int = 10
 DEFAULT_MODULES: list[int] = [2]
@@ -16,11 +15,18 @@ DEFAULT_MODULES: list[int] = [2]
 
 class TakeData(task.Task):
     """
-    Example Task to aquire data, each binary blob from the FPGA
-    will be put in the queue.
+    Takes list-mode data from the pixie16 and sends it to the next task.
 
-    A second task can then convert the binary blob to events and from
-    there perhaps another task can convert to pandas.
+    Every item it sends is a list with one array of 32-bit words per
+    module, as returned by ``control.read_list_mode_fifo``; a task such
+    as GatherData or ConvertToEvents can process it further.
+
+    The modules are booted when the task is started for the first time
+    (or after the modules changed). Each start begins a list-mode run
+    that ends after ``runtime`` seconds; the remaining data is then read
+    and FINISHED is sent. Stopping the pipeline ends the run early.
+
+    Configuration: ``modules`` (list of slots) and ``runtime`` (s).
     """
 
     def do_init(self) -> None:
@@ -28,58 +34,93 @@ class TakeData(task.Task):
         Initializes the task.
 
         Notes:
-            This methods extends ``Task.do_init``.
+            This method extends ``Task.do_init``.
         """
 
-        # Boot the pixie16
-        control.init_and_boot(
-            modules=self.modules, verbose=False, boot_pattern=BOOT_PATTERN
-        )
-        control.adjust_offsets()
-        control.unset_sync_mode()
-        control.empty_all_fifos()
-        for module, _ in enumerate(self.modules):
-            control.set_defaults_for_module(module)
-
-        self.start_time = time.time()
         self.config = {
             "modules": DEFAULT_MODULES,
             "runtime": DEFAULT_RUNTIME,
         }
+        self.modules = DEFAULT_MODULES
+        self.runtime = DEFAULT_RUNTIME
+        self.booted_modules = None
+        self.running = False
+        self.start_time = 0.0
 
     def do_configure(self, config: dict):
         """
         Configures the task.
 
         Notes:
-            This methods extends ``Task.do_configure``.
+            This method extends ``Task.do_configure``.
         """
 
         self.modules = config.get("modules", self.config["modules"])
         self.runtime = config.get("runtime", self.config["runtime"])
 
-    def do_work(self, value: None) -> list[np.ndarray]:
-        """
-        Works for the task.
+    def boot(self) -> None:
+        """Boot the modules and prepare them for taking data."""
+        if not control.init_and_boot(
+            modules=self.modules, verbose=False, boot_pattern=BOOT_PATTERN
+        ):
+            raise RuntimeError(f"Booting the pixie16 modules {self.modules} failed")
+        control.adjust_offsets()
+        control.unset_sync_mode()
+        for module, _ in enumerate(self.modules):
+            control.set_defaults_for_module(module)
+        self.booted_modules = list(self.modules)
 
-        Generates binary from the FPGA.
+    def do_start(self) -> None:
+        """
+        Boots the modules if needed and starts a list-mode run.
 
         Notes:
-            This methods extends ``Task.do_work``.
+            This method extends ``Task.do_start``.
         """
 
+        if self.booted_modules != list(self.modules):
+            self.boot()
+        control.empty_all_fifos()
         control.start_list_mode_run()
+        self.start_time = time.time()
+        self.running = True
 
-        if time.time() - self.start_time > self.config["runtime"]:
-            return control.read_list_mode_fifo(threshold=THRESHOLD)
+    def end_run(self) -> None:
+        """End the run and send the data that is still in the FIFOs."""
+        if not self.running:
+            return
+        self.running = False
+        control.end_run()
+        self.send_data(control.read_list_mode_fifo(check=False, modules=self.modules))
 
-    def do_quit(self) -> None:
+    def do_work(self, value: None) -> list[np.ndarray] | None:
         """
-        Quits the task.
+        Reads the FIFOs and ends the run after ``runtime`` seconds.
 
         Notes:
-            This methods extends ``Task.do_quit``.
+            This method extends ``Task.do_work``.
         """
 
-        control.end_run()
-        time.sleep(PAUSE)
+        if not self.running:
+            time.sleep(PAUSE)
+            return None
+
+        if time.time() - self.start_time >= self.runtime:
+            self.end_run()
+            self.send_finished()
+            return None
+
+        data = control.read_list_mode_fifo(threshold=THRESHOLD, modules=self.modules)
+        if not data:
+            time.sleep(PAUSE)
+        return data
+
+    def do_stop(self) -> None:
+        """
+        Ends the run early.
+
+        Notes:
+            This method extends ``Task.do_stop``.
+        """
+
+        self.end_run()
