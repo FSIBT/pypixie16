@@ -33,6 +33,7 @@ def main(argv: list[str] | None = None) -> None:
     from pixie16 import scan as pxscan
     from pixie16 import control as pxcontrol
     from pixie16.config import ConfigError
+    from pixie16.C_library_sdk import BootError
 
     from pathlib import Path
     import datetime
@@ -81,7 +82,7 @@ def main(argv: list[str] | None = None) -> None:
     # Initialize System, load config file
     try:
         pxcontrol.init_and_boot(modules=slots)
-    except ConfigError as e:
+    except (ConfigError, BootError) as e:
         print(f"[Error] {e}")
         sys.exit(1)
     pxcontrol.write_settings_from_file(settingfile)

@@ -54,6 +54,7 @@ if multiprocessing.current_process().name == "MainProcess":
 
 from . import config
 from . import C_library_sdk as SDK
+from .C_library_sdk import BootError  # noqa: F401  (re-exported)
 from . import variables
 from .read import Settings, Stats, CrateSettings
 
@@ -159,11 +160,13 @@ def boot(
     Returns
     -------
     bool
-        True if all modules booted, False otherwise (the error is reported
-        like an SDK error, see `C_library_sdk.add_error_handler`).
+        True if all modules booted.
 
     Raises
     ------
+    C_library_sdk.BootError
+        If a firmware file is missing or booting failed (also available as
+        `control.BootError`).
     config.ConfigError
         If the firmware section is missing or incomplete in the config file.
     """
@@ -199,7 +202,8 @@ def init_and_boot(
 ) -> bool:
     """Init and boot in one function call.
 
-    Returns True if booting was successful, see `boot`.
+    Returns True if booting was successful and raises `BootError` if it
+    failed, see `boot`.
 
     Parameters
     ----------

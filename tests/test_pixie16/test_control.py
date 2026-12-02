@@ -1,3 +1,4 @@
+import inspect
 from unittest import mock
 
 import numpy as np
@@ -109,7 +110,9 @@ def test_change_setting_from_dict_bit_parameter_two_modules_sdk(monkeypatch):
     monkeypatch.setattr(pixie16.control, "SDK", fake_sdk)
 
     settings = {"channels": [(0, 3), (1, 5)], "SortEvents": False}
-    pixie16.control.change_setting_from_dict(settings)
+    # in mock mode the function is wrapped to run without the pixie16;
+    # call the original to test the path that writes to the (fake) SDK
+    inspect.unwrap(pixie16.control.change_setting_from_dict)(settings)
 
     calls = fake_sdk.write_single_module_parameter.call_args_list
     assert len(calls) == 2

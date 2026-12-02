@@ -169,6 +169,10 @@ class _MockLibrary:
         return func
 
 
+class BootError(RuntimeError):
+    """Booting the pixie16 failed (missing firmware file or error from XIA's library)."""
+
+
 def is_mocked() -> bool:
     """Return True if XIA's library is replaced by a mock (no SDK available)."""
     return isinstance(SDK, _MockLibrary)
@@ -180,6 +184,7 @@ def load_library() -> bool:
     Returns True on success, else False.
     """
     global SDK
+    sdk_path = None
     try:
         sdk_path = config.get_sdk()
         if sdk_path is None:
@@ -197,7 +202,14 @@ def load_library() -> bool:
             func.restype = ctypes.c_double
         return True
 
-    except:
+    except Exception as err:
+        if sdk_path is not None:
+            # a library is configured but cannot be used, e.g. a missing
+            # dependent DLL (WinError 126) or a 32/64-bit mismatch
+            _stderr.print(
+                f"[red]ERROR[/] cannot load the XIA library {escape(str(sdk_path))}: "
+                f"{escape(str(err))} - using mock mode"
+            )
         SDK = _MockLibrary()
         return False
 
@@ -525,12 +537,20 @@ def boot_module(
     Returns
     -------
     bool
-       return True on success and False on error
+       True on success
+
+    Raises
+    ------
+    BootError
+        If a firmware file is missing or XIA's library reports an error
+        (the error is also reported like other SDK errors, see
+        `add_error_handler`).
     """
     for f in [ComFPGAConfigFile, SPFPGAConfigFile, DSPCodeFile, DSPVarFile]:
         if f is None or not Path(f).is_file():
-            _report_error(f"boot_module: cannot open firmware file {f}")
-            return False
+            msg = f"boot_module: cannot open firmware file {f}"
+            _report_error(msg)
+            raise BootError(msg)
 
     # config option is not used anymore, just pass an empty string
     TrigFPGAConfigFile = " "
@@ -565,6 +585,8 @@ def boot_module(
         CBootPattern,
     )
     success = check_return_code(ret, "boot_module")
+    if not success:
+        raise BootError(f"boot_module failed with error code {ret}")
     if success:
         log.debug("Boot Success!")
 
@@ -763,12 +785,21 @@ def init_system(
     if env_log_path is None:
         env_log_path = os.environ.get("PIXIE16_LOG_DIR")
     if env_log_path:
-        original_dir = os.getcwd()
-        os.chdir(env_log_path)
+        env_log_path = env_log_path.strip().strip('"').strip("'")
+        if not Path(env_log_path).is_dir():
+            _stderr.print(
+                f"[orange3]WARNING[/] log directory {escape(env_log_path)} does not "
+                "exist, using the current directory"
+            )
+            env_log_path = None
 
-    ret = SDK.Pixie16InitSystem(CNumModules, CPXISlotMap, COfflineMode)
-
-    if env_log_path:
+    # XIA's library writes its log file to the current directory
+    original_dir = os.getcwd()
+    try:
+        if env_log_path:
+            os.chdir(env_log_path)
+        ret = SDK.Pixie16InitSystem(CNumModules, CPXISlotMap, COfflineMode)
+    finally:
         os.chdir(original_dir)
 
     success = check_return_code(ret, "init_system")

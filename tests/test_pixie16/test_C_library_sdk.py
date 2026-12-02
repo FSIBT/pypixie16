@@ -69,12 +69,18 @@ MOCK_CALLS = textwrap.dedent(
 )
 
 
-def test_every_sdk_function_is_safe_in_mock_mode():
+def test_every_sdk_function_is_safe_in_mock_mode(tmp_path):
+    import os
+
+    # use an empty config directory, so that a local config.ini with an SDK
+    # does not change the result
+    env = dict(os.environ, XDG_CONFIG_HOME=str(tmp_path), HOME=str(tmp_path))
     result = subprocess.run(
         [sys.executable, "-c", MOCK_CALLS],
         capture_output=True,
         text=True,
         timeout=120,
+        env=env,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "ERROR" not in result.stderr, result.stderr
@@ -205,15 +211,17 @@ def test_boot_module_returns_bool(ok_sdk, handler_list, tmp_path):
     assert SDK.boot_module(setting, com, sp, code, var, 0) is True
 
     ok_sdk.Pixie16BootModule.return_value = -1
-    assert SDK.boot_module(setting, com, sp, code, var, 0) is False
+    with pytest.raises(SDK.BootError, match="error code -1"):
+        SDK.boot_module(setting, com, sp, code, var, 0)
 
 
-def test_boot_module_missing_firmware_does_not_exit(ok_sdk, handler_list, tmp_path):
+def test_boot_module_missing_firmware_raises(ok_sdk, handler_list, tmp_path):
     messages = []
     SDK.add_error_handler(messages.append)
     missing = tmp_path / "missing"
 
-    assert SDK.boot_module(missing, missing, missing, missing, missing, 0) is False
+    with pytest.raises(SDK.BootError, match="cannot open firmware file"):
+        SDK.boot_module(missing, missing, missing, missing, missing, 0)
 
     ok_sdk.Pixie16BootModule.assert_not_called()
     assert "cannot open firmware file" in messages[0]
@@ -315,3 +323,73 @@ def test_IEEE_conversion_roundtrip():
 def test_bits_to_int():
     assert SDK._bits_to_int(_bits(0xDEADBEEF)) == 0xDEADBEEF
     assert SDK._bits_to_int([True, False, True]) == 5
+
+
+def test_load_library_reports_why_a_configured_library_fails(monkeypatch, capsys):
+    monkeypatch.setattr(SDK.config, "get_sdk", lambda: "/no/such/libPixie16Api.so")
+    old = SDK.SDK
+    try:
+        assert SDK.load_library() is False
+        assert SDK.is_mocked()
+    finally:
+        SDK.SDK = old
+    err = capsys.readouterr().err
+    assert "cannot load the XIA library" in err and "mock mode" in err
+
+
+def test_load_library_is_quiet_without_a_configured_library(monkeypatch, capsys):
+    monkeypatch.setattr(SDK.config, "get_sdk", lambda: None)
+    old = SDK.SDK
+    try:
+        assert SDK.load_library() is False
+    finally:
+        SDK.SDK = old
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("quote", ["", '"', "'"])
+def test_init_system_uses_log_directory_and_restores_cwd(monkeypatch, tmp_path, quote):
+    import os
+    from pathlib import Path
+
+    seen = {}
+
+    def fake_init(*args):
+        seen["cwd"] = Path(os.getcwd())
+        return 0
+
+    monkeypatch.setattr(SDK.SDK, "Pixie16InitSystem", fake_init, raising=False)
+    monkeypatch.setattr(
+        SDK.config.config,
+        "get",
+        lambda section, key, fallback=None: f"{quote}{tmp_path}{quote}",
+    )
+    before = Path(os.getcwd())
+    assert SDK.init_system([2])
+    assert seen["cwd"] == tmp_path
+    assert Path(os.getcwd()) == before
+
+
+def test_init_system_restores_cwd_on_error(monkeypatch, tmp_path):
+    import os
+
+    def failing_init(*args):
+        raise OSError("access violation")
+
+    monkeypatch.setattr(SDK.SDK, "Pixie16InitSystem", failing_init, raising=False)
+    monkeypatch.setattr(
+        SDK.config.config, "get", lambda section, key, fallback=None: str(tmp_path)
+    )
+    before = os.getcwd()
+    with pytest.raises(OSError):
+        SDK.init_system([2])
+    assert os.getcwd() == before
+
+
+def test_init_system_missing_log_directory_warns(monkeypatch, capsys):
+    monkeypatch.setattr(SDK.SDK, "Pixie16InitSystem", lambda *a: 0, raising=False)
+    monkeypatch.setattr(
+        SDK.config.config, "get", lambda section, key, fallback=None: "/no/such/dir"
+    )
+    assert SDK.init_system([2])
+    assert "does not exist" in capsys.readouterr().err

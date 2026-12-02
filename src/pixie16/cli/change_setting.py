@@ -88,10 +88,11 @@ def main(argv: list[str] | None = None) -> None:
     # only import now, since importing pixie16 takes some time
     from pixie16 import control
     from pixie16.config import ConfigError
+    from pixie16.C_library_sdk import BootError
 
     try:
         control.init_and_boot(modules=slots)
-    except ConfigError as e:
+    except (ConfigError, BootError) as e:
         print(f"[Error] {e}")
         sys.exit(1)
     control.write_settings_from_file(settingfile)
