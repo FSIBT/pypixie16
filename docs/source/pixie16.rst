@@ -17,6 +17,7 @@ A quick introduction including example for some use cases:
 
    pixie16-change_settings
    pixie16-run
+   pixie16-errors
 
 Programs
 --------

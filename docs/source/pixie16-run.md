@@ -4,7 +4,9 @@ Pypixie16 provides several ways to take data.
 
 Normally, the following steps need to be taken:
 
-- initialize using `pixie16.control.init_and_boot()`
+- initialize using `pixie16.control.init_and_boot()`; it raises
+  `pixie16.control.BootError` if booting fails (see
+  [Errors and running without hardware](pixie16-errors.md))
 - change settings (see previous section)
 - set run time `pixie16.control.set_run_time(...)`
 - take histogram or list mode data using 'pixie16.control.start_histogram_run()' or

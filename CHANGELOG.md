@@ -17,7 +17,8 @@ bugs were fixed; see below.
 ### Breaking changes
 - Booting raises `BootError` (also `control.BootError`) if a firmware file
   is missing or XIA's library reports an error; 3.1.0 exited on a
-  missing firmware file and ignored boot errors from the library
+  missing firmware file and ignored boot errors from the library. See
+  the new documentation page "Errors and running without hardware"
 - Python 3.11 or newer is required (3.9 and 3.10 are no longer
   supported); the `fast` extra (`cbitstruct`) was removed
 - `pixie16.tasks` moved to `pixie16.pipeline.tasks`, e.g.
@@ -72,7 +73,8 @@ bugs were fixed; see below.
   config file
 - `trigger_indices_fpga` in the result of `compute_fast_trigger_validation`
 - Python 3.14 and 3.15 support
-- Documentation: pixie16-scope user guide, pages for the new commands
+- Documentation: pixie16-scope user guide, pages for the new commands,
+  and how errors are reported and how to run without hardware
 - Tests: command line tools, GUIs (offscreen), pipeline end to end with
   real processes, settings files, list-mode reader (synthetic events,
   corrupt data, benchmarks); tests that need a crate only run with
