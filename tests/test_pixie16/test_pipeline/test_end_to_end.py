@@ -1,0 +1,238 @@
+"""End-to-end tests of the pipeline with real processes and ZeroMQ sockets.
+
+The test tasks are defined at module level, so that they can be imported
+in the task processes (which are started with "spawn" or "forkserver" on
+some platforms).
+"""
+
+import time
+
+import numpy as np
+import psutil
+import pytest
+
+from pixie16.pipeline import Pipeline, Status, Task
+from pixie16.pipeline.task import has_data
+
+# items the source sends; None and empty containers are not forwarded
+ITEMS = [
+    np.arange(5, dtype=np.uint32),
+    [],
+    0,
+    {"module": 2},
+    np.array([], dtype=np.uint32),
+    None,
+    "text",
+    False,
+]
+EXPECTED = [("ndarray", [0, 1, 2, 3, 4]), 0, {"module": 2}, "text", False]
+
+
+def summarize(value):
+    if isinstance(value, np.ndarray):
+        return ("ndarray", value.tolist())
+    return value
+
+
+class E2ECounting(Task):
+    """Reports how often do_stop and do_quit were called, and when."""
+
+    def do_init(self):
+        self.stops = 0
+        self.quits = 0
+
+    def do_stop(self):
+        self.stops += 1
+        self.report({"stops": self.stops, "stop_time": time.time()})
+
+    def do_quit(self):
+        self.quits += 1
+        self.report({"quits": self.quits})
+
+
+class E2ESource(E2ECounting):
+    """Sends ITEMS and then FINISHED."""
+
+    def do_start(self):
+        self.index = 0
+
+    def do_work(self, value):
+        if self.index < len(ITEMS):
+            self.index += 1
+            return ITEMS[self.index - 1]
+        if self.index == len(ITEMS):
+            self.index += 1
+            self.send_finished()
+        time.sleep(0.01)
+
+
+class E2EIdleSource(E2ECounting):
+    """Sends nothing while running, and one last item from do_stop."""
+
+    def do_work(self, value):
+        time.sleep(0.01)
+
+    def do_stop(self):
+        super().do_stop()
+        self.send_data("final")
+
+
+class E2EMiddle(E2ECounting):
+    def do_work(self, value):
+        return value
+
+
+class E2ESink(E2ECounting):
+    def do_init(self):
+        super().do_init()
+        self.received = []
+
+    def do_work(self, value):
+        self.received.append(summarize(value))
+        self.report({"received": list(self.received)})
+
+
+class E2EFailingStart(Task):
+    def do_start(self):
+        raise RuntimeError("do_start failed on purpose")
+
+    def do_work(self, value):
+        self.report({"worked": True})
+        time.sleep(0.01)
+
+
+def wait_until(pipeline, predicate, timeout=20):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        while pipeline.poll():
+            pass
+        if predicate():
+            return True
+        time.sleep(0.01)
+    return predicate()
+
+
+def report(pipeline, task, key, default=None):
+    return pipeline.reports.get(task, {}).get(key, default)
+
+
+@pytest.fixture
+def pipeline():
+    pipe = Pipeline()
+    yield pipe
+    pipe.quit(timeout=10)
+
+
+@pytest.mark.parametrize(
+    "data, expected",
+    [
+        (None, False),
+        ([], False),
+        ({}, False),
+        ((), False),
+        ("", False),
+        (np.array([]), False),
+        (np.zeros((0, 3)), False),
+        (np.arange(3), True),
+        (np.array(0), True),
+        ([np.array([], dtype=np.uint32)], True),
+        (0, True),
+        (False, True),
+        ("x", True),
+        ({"a": 1}, True),
+    ],
+)
+def test_has_data(data, expected):
+    assert has_data(data) is expected
+
+
+def test_data_flows_through_the_chain_and_finishes(pipeline):
+    pipeline.connect(["E2ESource", "E2EMiddle", "E2ESink"])
+    pipeline.start()
+
+    assert wait_until(pipeline, lambda: pipeline.status == Status.FINISHED)
+    assert wait_until(
+        pipeline, lambda: report(pipeline, "E2ESink", "received") == EXPECTED
+    )
+    # FINISHED calls do_stop once in every task after the first
+    assert report(pipeline, "E2EMiddle", "stops") == 1
+    assert report(pipeline, "E2ESink", "stops") == 1
+
+
+def test_idle_task_does_not_spin(pipeline):
+    pipeline.connect(["E2EIdleSource", "E2ESink"])
+    pipeline.start()
+    assert wait_until(
+        pipeline, lambda: report(pipeline, "E2ESink", "status") == Status.RUNNING
+    )
+
+    sink = psutil.Process(pipeline.tasks_all["E2ESink"].pid)
+    before = sum(sink.cpu_times()[:2])
+    wait_until(pipeline, lambda: False, timeout=1.0)
+    used = sum(sink.cpu_times()[:2]) - before
+
+    # a busy loop would use about one second of CPU time
+    assert used < 0.5
+
+
+def test_stop_calls_do_stop_once_per_task_in_order(pipeline):
+    tasks = ["E2EIdleSource", "E2EMiddle", "E2ESink"]
+    pipeline.connect(tasks)
+    pipeline.start()
+    assert wait_until(
+        pipeline,
+        lambda: all(report(pipeline, t, "status") == Status.RUNNING for t in tasks),
+    )
+
+    pipeline.stop()
+
+    assert wait_until(pipeline, lambda: report(pipeline, "E2ESink", "stops") == 1)
+    wait_until(pipeline, lambda: False, timeout=0.5)  # a second STOP would show up
+    assert [report(pipeline, t, "stops") for t in tasks] == [1, 1, 1]
+    times = [report(pipeline, t, "stop_time") for t in tasks]
+    assert times == sorted(times)
+    # data sent by do_stop of the first task reaches the end of the chain
+    assert report(pipeline, "E2ESink", "received") == ["final"]
+
+
+def test_failing_start_stays_panicking(pipeline):
+    pipeline.connect(["E2EFailingStart"])
+    pipeline.start()
+
+    assert wait_until(pipeline, lambda: pipeline.status == Status.PANICKING)
+    wait_until(pipeline, lambda: False, timeout=0.5)
+    assert report(pipeline, "E2EFailingStart", "status") == Status.PANICKING
+    assert report(pipeline, "E2EFailingStart", "worked") is None
+
+
+def test_quit_while_running_stops_and_delivers_final_data(pipeline):
+    tasks = ["E2EIdleSource", "E2EMiddle", "E2ESink"]
+    pipeline.connect(tasks)
+    pipeline.start()
+    assert wait_until(
+        pipeline,
+        lambda: all(report(pipeline, t, "status") == Status.RUNNING for t in tasks),
+    )
+    processes = [pipeline.tasks_all[t] for t in tasks]
+
+    start = time.time()
+    pipeline.quit(timeout=10)
+
+    assert time.time() - start < 10
+    assert not any(p.is_alive() for p in processes)
+    assert [report(pipeline, t, "stops") for t in tasks] == [1, 1, 1]
+    assert [report(pipeline, t, "quits") for t in tasks] == [1, 1, 1]
+    assert report(pipeline, "E2ESink", "received") == ["final"]
+
+
+def test_quit_after_finish_does_not_call_do_stop_again(pipeline):
+    pipeline.connect(["E2ESource", "E2EMiddle", "E2ESink"])
+    pipeline.start()
+    assert wait_until(pipeline, lambda: pipeline.status == Status.FINISHED)
+    assert wait_until(pipeline, lambda: report(pipeline, "E2ESink", "stops") == 1)
+
+    pipeline.quit(timeout=10)
+
+    assert report(pipeline, "E2EMiddle", "stops") == 1
+    assert report(pipeline, "E2ESink", "stops") == 1
+    assert report(pipeline, "E2ESink", "quits") == 1

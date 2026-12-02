@@ -69,6 +69,8 @@ def pipeline(mock_zmq):
 
         mock_task = mock.MagicMock()
         mock_task.pid = 12345
+        # the mocked task exits as soon as it is asked to quit
+        mock_task.is_alive.return_value = False
         pipeline_instance.tasks_all[name] = mock_task
         return mock_task
 
