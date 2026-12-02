@@ -23,12 +23,9 @@ dependencies = [
     "appdirs",
     "docopt-ng",
     "fast-histogram",
-    "importlib-resources",
     "lmfit",
     "matplotlib",
     "msgspec",
-    "more_itertools",
-    "numba",
     "numpy",
     "pandas",
     "pint",
@@ -40,8 +37,6 @@ dependencies = [
     "pyzmq",
     "rich",
     "scipy",
-    "setuptools",
-    "setuptools_scm",
     "tables",
 ]
 classifiers = [
