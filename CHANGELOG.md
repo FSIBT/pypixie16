@@ -24,6 +24,8 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
   in us instead of raw FPGA values
 
 ### Added
+- `pixie16.helper.parse_runtime` to parse durations like `1m`, `90m`,
+  `1.5h`, `1h30m` or `25s` (plain numbers are seconds)
 - Documentation: user guide for pixie16-scope with screenshots, pages for
   pixie16-convert-settings and pixie16-change-setting; README with CI,
   Python version, license and ruff badges
@@ -103,6 +105,11 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 - Tasks: improved queue management and status reporting frequency
 
 ### Fixed
+- pixie16-daq: crashed on start (missing argument), crashed when starting
+  a run with a duration like `1m` and ignored such durations for MCA and
+  traces, showed every task as active, and did not reset the UI when a
+  run finished or failed (a failed task now stops the run and shows a
+  message)
 - Tasks: DummyData sent garbage (byte-swapped test file read as bytes),
   needed the source tree and never sent FINISHED; pixie16-daq ran
   PickSingleModule before ConvertToEvents

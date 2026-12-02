@@ -97,8 +97,7 @@ def _entry_points():
 
     pyproject = Path(__file__).parents[2] / "pyproject.toml"
     scripts = tomllib.loads(pyproject.read_text())["project"]["scripts"]
-    # pixie16-daq is a GUI without a --help option
-    return {k: v for k, v in scripts.items() if k != "pixie16-daq"}
+    return scripts
 
 
 @pytest.mark.parametrize("name", sorted(_entry_points()))

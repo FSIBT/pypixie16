@@ -3,7 +3,6 @@ from enum import Enum
 import datetime
 import time
 
-import dateutil.parser
 from PyQt6.QtWidgets import (
     QWidget,
     QCheckBox,
@@ -23,12 +22,14 @@ from PyQt6.QtWidgets import (
     QMessageBox,
 )
 from PyQt6 import QtCore, QtGui
-from PyQt6.QtCore import Signal
+from PyQt6.QtCore import pyqtSignal as Signal
 import pyqtgraph as pg
 import psutil
 
 
+from .. import helper
 from .. import pipeline
+from ..pipeline import Status
 
 # from ..pipeline.tasks import SetDefaults
 from ..config import LocalSettings
@@ -74,7 +75,7 @@ class DataAcquisition(QWidget):
     run_finished = Signal()
     run_update = Signal(int, int)  # current and max
 
-    def __init__(self, app, init_modes):
+    def __init__(self, app, init_modes: bool = True):
         super().__init__()
 
         self.app = app
@@ -82,10 +83,16 @@ class DataAcquisition(QWidget):
         self.pipeline = pipeline.Pipeline()
         self.app.aboutToQuit.connect(self.pipeline.quit)
         self.local_settings = LocalSettings()
-        if init_modes:
+        # subclasses can set their own modes before calling __init__ with
+        # init_modes=False
+        if init_modes or not hasattr(self, "modes"):
             self.modes = ["DummyData"]
+        # set while a run started by start_run is in progress, so that the
+        # UI is reset when it finishes or fails
+        self._watching_run = False
+        self._reported_panic = False
 
-        # these need to be valid string (either int() or dateutil.parse must accept these
+        # durations, see pixie16.helper.parse_runtime
         self.run_time = "1m"
         self.mca_time = "1m"
         self.trace_time = "5"
@@ -112,22 +119,11 @@ class DataAcquisition(QWidget):
             self.on_mode_change(self.settings_modes.currentIndex())
 
     def parse_runtime(self, time_string: str) -> int:
-        """Parse strings like 1h, 1h5m, 25s, or 5.5 into seconds as integer."""
-        if not time_string:
-            return 0
-        try:
-            # handle both "5" and "5.5" correctly as seconds
-            return int(float(time_string))
-        except ValueError:
-            try:
-                s = dateutil.parser.parse(time_string) - dateutil.parser.parse("0s")
-                return int(s.total_seconds())
-            except dateutil.parser.ParserError as e:
-                print(
-                    "[red]ERROR[/] wrong format, e.g. minutes cannot be larger than 59",
-                    e,
-                )
-                raise ValueError
+        """Parse strings like 1h, 1h30m, 90m, 25s or 5.5 into seconds.
+
+        See ``pixie16.helper.parse_runtime``.
+        """
+        return helper.parse_runtime(time_string)
 
     def create_layout(self):
         style = self.app.style()
@@ -287,15 +283,13 @@ class DataAcquisition(QWidget):
         sequence = []
 
         try:
-            mca_time = float(self.MCA_set_time.text())
-            if mca_time > 0:  # Add MCA if time > 0
+            if self.parse_runtime(self.MCA_set_time.text()) > 0:
                 sequence.append("mca")
         except ValueError:
             pass
 
         try:
-            trace_time = float(self.traces_set_time.text())
-            if trace_time > 0:  # Add traces if time > 0
+            if self.parse_runtime(self.traces_set_time.text()) > 0:
                 sequence.append("traces")
         except ValueError:
             pass
@@ -311,28 +305,40 @@ class DataAcquisition(QWidget):
         sequence = self.get_acquisition_sequence()
         print(f"Starting run with sequence: {sequence}")
 
+        try:
+            runtime = self.parse_runtime(self.run_time_input.text())
+        except ValueError as e:
+            self.error_popup(title="Wrong time format", message=str(e))
+            return
+
         # Create configuration with sequence and timing
         config = {
             "acquisition_sequence": sequence,
-            "runtime": int(self.run_time_input.text()),
+            "runtime": runtime,
         }
 
         # Add timing for enabled acquisitions
         if "mca" in sequence:
-            config["mca_time"] = float(self.MCA_set_time.text())
+            config["mca_time"] = self.parse_runtime(self.MCA_set_time.text())
 
         if "traces" in sequence:
-            config["trace_time"] = float(self.traces_set_time.text())
+            config["trace_time"] = self.parse_runtime(self.traces_set_time.text())
+
+        if runtime > 0:
+            self.progress_bar.setMaximum(runtime)
 
         # Configure pipeline with acquisition settings
         self.pipeline.configure(config)
 
         # Start the pipeline
         self.pipeline.start()
+        self._watching_run = True
+        self._reported_panic = False
         self.run_started.emit()
         self.enable_ui_for_stopping_run()
 
     def stop_run(self):
+        self._watching_run = False
         self.pipeline.stop()
         self.run_finished.emit()
         self.enable_ui_for_new_run()
@@ -375,11 +381,8 @@ class DataAcquisition(QWidget):
             value = self.parse_runtime(runtime)
             self.run_time_input.setText(runtime)
             self.run_time = runtime
-        except ValueError:
-            self.error_popup(
-                title="Wrong time format",
-                message="Wrong format, e.g. minutes cannot be larger than 59",
-            )
+        except ValueError as e:
+            self.error_popup(title="Wrong time format", message=str(e))
             self.run_time_input.setText(self.run_time)
             return
 
@@ -393,6 +396,8 @@ class DataAcquisition(QWidget):
         messages_processed = 0
         while self.pipeline.poll() and messages_processed < 100:
             messages_processed += 1
+
+        self.check_run_finished()
 
         now = time.time()
 
@@ -440,8 +445,10 @@ class DataAcquisition(QWidget):
             )
             self.task_table.setItem(row, self.key_to_pos["queue length"], queue_item)
 
-            # Set Activity using tracked time
-            activity_text, color = self.format_value("activity", now)
+            # Activity: time of the task's last heartbeat
+            activity_text, color = self.format_value(
+                "activity", self.status.get("activity")
+            )
             activity_item = QTableWidgetItem(activity_text)
             activity_item.setForeground(QtGui.QColor(color))
             self.task_table.setItem(row, self.key_to_pos["activity"], activity_item)
@@ -479,6 +486,37 @@ class DataAcquisition(QWidget):
             if extra_info:
                 self.task_table.setItem(row, self.key_to_pos["Extra Info"], item)
 
+    def check_run_finished(self):
+        """Reset the UI when a run started by ``start_run`` finished or failed.
+
+        Runs started in other ways (e.g. by a subclass with its own
+        ``start_run``) are left to the code that started them.
+        """
+        if not self._watching_run:
+            return
+        if self.pipeline.status == Status.FINISHED:
+            self._watching_run = False
+            self.run_finished.emit()
+            self.enable_ui_for_new_run()
+        elif self.pipeline.status == Status.PANICKING and not self._reported_panic:
+            self._reported_panic = True
+            self._watching_run = False
+            failed = [
+                name
+                for name, report in self.pipeline.reports.items()
+                if report.get("status") == Status.PANICKING
+            ]
+            # stop the tasks that are still running
+            self.pipeline.stop()
+            self.enable_ui_for_new_run()
+            self.error_popup(
+                title="Run failed",
+                message=(
+                    f"Task(s) {', '.join(failed) or '?'} failed and the run was "
+                    "stopped. See the terminal for details."
+                ),
+            )
+
     def format_value(self, key, value):
         """Format some table values better or replace with emoji.
 
@@ -505,14 +543,15 @@ class DataAcquisition(QWidget):
                 return str(int(value))
 
         if key == "activity":
-            if isinstance(value, int | float):
-                dt = time.time() - value
-                if dt <= 5:
-                    return "🟢", "green"
-                elif dt <= 60:
-                    return "🟡", "yellow"
-                else:
-                    return "⚪", "gray"
+            if not isinstance(value, int | float):
+                return "⚪", "gray"
+            dt = time.time() - value
+            if dt <= 5:
+                return "🟢", "green"
+            elif dt <= 60:
+                return "🟡", "yellow"
+            else:
+                return "⚪", "gray"
 
         if isinstance(value, float):
             return f"{value:.0g}"
@@ -526,11 +565,8 @@ class DataAcquisition(QWidget):
             value = self.parse_runtime(runtime)
             self.traces_set_time.setText(runtime)
             self.trace_time = runtime
-        except ValueError:
-            self.error_popup(
-                title="Wrong time format",
-                message="Wrong format, e.g. minutes cannot be larger than 59",
-            )
+        except ValueError as e:
+            self.error_popup(title="Wrong time format", message=str(e))
             self.traces_set_time.setText(self.trace_time)
             return
 
@@ -544,11 +580,8 @@ class DataAcquisition(QWidget):
             value = self.parse_runtime(runtime)
             self.MCA_set_time.setText(runtime)
             self.mca_time = runtime
-        except ValueError:
-            self.error_popup(
-                title="Wrong time format",
-                message="Wrong format, e.g. minutes cannot be larger than 59",
-            )
+        except ValueError as e:
+            self.error_popup(title="Wrong time format", message=str(e))
             self.MCA_set_time.setText(self.mca_time)
             return
 
