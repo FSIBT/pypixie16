@@ -64,3 +64,32 @@ def test_call_pixie_false_works_without_sdk():
 
     settings = control.read_dummy_settings([0])
     assert len(settings) > 0
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda: control.change_raw_setting_from_dict(
+            {"channels": [(0, 1)], "PeakSample": 5}, call_pixie=True
+        ),
+        lambda: control.change_raw_setting_from_dict(
+            {"channels": [(0, 1)], "PeakSample": 5}
+        ),
+        lambda: control.change_setting_from_dict(
+            {"channels": [(0, 1)], "TRIGGER_THRESHOLD": 100}
+        ),
+        lambda: control.set_defaults_for_module(0),
+    ],
+)
+def test_call_pixie_functions_run_without_the_pixie(call, capsys):
+    """In mock mode, call_pixie=True (also as default) becomes False."""
+    call()
+    assert "runs with call_pixie=False" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "name", ["get_stats", "read_histograms", "save_stats_to_json", "read_settings"]
+)
+def test_functions_using_sdk_in_comprehensions_are_mocked(name):
+    """Names in comprehensions are not in co_names before Python 3.12."""
+    assert isinstance(getattr(control, name), mock.Mock)

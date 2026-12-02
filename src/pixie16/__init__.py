@@ -1,3 +1,4 @@
+import functools
 import inspect
 import unittest.mock as mock
 
@@ -55,11 +56,38 @@ def _sdk_calling_functions(module) -> set[str]:
         for name, func in functions.items():
             if name in found:
                 continue
-            names = set(func.__code__.co_names)
+            names = _referenced_names(func.__code__)
             if "SDK" in names or names & found:
                 found.add(name)
                 changed = True
     return found
+
+
+def _referenced_names(code) -> set[str]:
+    """Global names used by `code`, including nested code objects.
+
+    Before Python 3.12, comprehensions are separate code objects, so their
+    names are not in the function's own ``co_names``.
+    """
+    names = set(code.co_names)
+    for const in code.co_consts:
+        if inspect.iscode(const):
+            names |= _referenced_names(const)
+    return names
+
+
+def _without_pixie(func):
+    """Run `func` with ``call_pixie=False``, for mock mode."""
+    signature = inspect.signature(func)
+
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        bound = signature.bind(*args, **kwargs)
+        bound.arguments["call_pixie"] = False
+        print(f"MOCK: {func.__module__}: {func.__name__} runs with call_pixie=False")
+        return func(*bound.args, **bound.kwargs)
+
+    return wrapper
 
 
 def _make_mock(module_name: str, name: str) -> mock.Mock:
@@ -73,3 +101,11 @@ if not SDK.load_library():
     print("INFO Mocking pixie16.control since SDK library not found in ini file")
     for _name in sorted(_sdk_calling_functions(control)):
         setattr(control, _name, _make_mock(control.__name__, _name))
+    # functions that can run without the pixie16 do so
+    for _name, _obj in list(vars(control).items()):
+        if (
+            inspect.isfunction(_obj)
+            and _obj.__module__ == control.__name__
+            and "call_pixie" in inspect.signature(_obj).parameters
+        ):
+            setattr(control, _name, _without_pixie(_obj))
