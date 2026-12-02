@@ -64,6 +64,11 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 - Function `timestamps_and_sizes_from_files_generator` for efficient event scanning
 
 ### Changed
+- Tasks: DummyData sends a list with one array per module (like
+  `read_list_mode_fifo`) from a recording installed with the package;
+  ConvertToEvents and GatherData accept lists and dicts
+- Tasks: TakeData boots on the first start, takes one run per start and
+  sends FINISHED after the runtime; stopping ends the run early
 - Pipeline: `Pipeline.stop()` sends STOP only to the first task; it is
   passed down the chain, so every task finishes its queue and calls
   `do_stop` once, in order
@@ -98,6 +103,11 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 - Tasks: improved queue management and status reporting frequency
 
 ### Fixed
+- Tasks: DummyData sent garbage (byte-swapped test file read as bytes),
+  needed the source tree and never sent FINISHED; pixie16-daq ran
+  PickSingleModule before ConvertToEvents
+- Tasks: SortEvents failed when not configured; GatherData could not save
+  data (`datetime.today`) and ignored `binary_save_path`
 - Pipeline: data checks failed for numpy arrays ("truth value of an array
   is ambiguous") and dropped `0`/`False`; only `None` and empty
   containers mean "nothing to send" (`pipeline.task.has_data`)
@@ -185,6 +195,8 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 - Switch from docopt to docopt-ng
 
 ### Removed
+- `tests/files/bin/pixie16-data-01.bin`, a byte-swapped copy of
+  `pixie16_binary_data-full.bin`
 - Dependency on bitstruct and cbitstruct packages
 
 ## [3.1.0] 2025-02-15
