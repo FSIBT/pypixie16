@@ -624,3 +624,29 @@ def test_failed_settings_load_restarts_running_acquisition(scope, monkeypatch):
 
     assert scope.is_acquiring is True
     scope.stop_acquisition()
+
+
+def test_energy_filter_overlay_is_computed(scope):
+    """The energy filter overlay is returned at the raw sample rate."""
+    import numpy as np
+
+    plotter = scope.spectrum_tab
+    n = 2000
+    t = np.arange(n)
+    rise = 800
+    trace = 100 + np.where(t >= rise, 1000 * np.exp(-(t - rise) / 5000.0), 0.0)
+    trace = trace.astype(np.uint16)
+    channel = plotter.channels[0]
+
+    signal = plotter.compute_hardware_traces("energy_filter", trace, channel)
+
+    assert signal is not None
+    assert len(signal) == n
+    # The trapezoid (rise L, gap G, in 2**R*5 raw samples per step) peaks
+    # on its flat top, right after the pulse rises
+    params = plotter.hardware_params
+    step = 2 ** params["energy_R"] * 5
+    flat_end = rise + (params["energy_L"] + params["energy_G"]) * step
+    assert np.max(signal) > 0
+    assert rise < np.argmax(signal) <= flat_end
+    assert not hasattr(plotter, "verify_energy_calculation")

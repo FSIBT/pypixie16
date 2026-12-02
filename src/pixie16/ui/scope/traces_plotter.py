@@ -2578,14 +2578,33 @@ class TracesPlotter(QWidget):
                     baseline_index=fast_result["baseline_stats"]["baseline_index"],
                 )
 
-                if energy_result.get("energy_results"):
-                    energy_expanded = energy_result["energy_results"][0]
+                if energy_result["energy_traces"]:
+                    result = energy_result["energy_traces"][0]["result"]
 
-                    # Resize to match original length
+                    # One filter value per 2**R FPGA cycles (5 raw samples
+                    # each); expand to the raw sample rate.
+                    samples_per_energy_cycle = slow_filter_range * 5
+                    energy_expanded = np.repeat(result, samples_per_energy_cycle)
+
+                    # result[j] belongs to energy cycle j + 2L + G - 1. If
+                    # compute_energy_filter padded the trace, the extra
+                    # values (pad_length on each side) shift the start.
+                    n_cycles = len(traces_fpga[0]) // slow_filter_range
+                    unpadded_len = n_cycles - 2 * energy_L - energy_G + 1
+                    pad_cycles = (len(result) - unpadded_len) // 2
+                    offset = (
+                        2 * energy_L + energy_G - 1 - pad_cycles
+                    ) * samples_per_energy_cycle
+
                     target_length = len(latest_trace)
-                    signal = self._resize_trace_to_match(
-                        energy_expanded, target_length, "energy_filter"
-                    )
+                    signal = np.zeros(target_length)
+                    src_start = max(0, -offset)
+                    dst_start = max(0, offset)
+                    n = min(len(energy_expanded) - src_start, target_length - dst_start)
+                    if n > 0:
+                        signal[dst_start : dst_start + n] = energy_expanded[
+                            src_start : src_start + n
+                        ]
                     return signal
                 else:
                     return None
@@ -2594,109 +2613,6 @@ class TracesPlotter(QWidget):
         else:
             # Unknown trace type - no real algorithm available
             return None
-
-    def verify_energy_calculation(self, channel, trace, pixie_reported_energy=None):
-        try:
-            if trace is None or len(trace) == 0:
-                return {"error": "No trace data available"}
-
-            # Apply polarity correction
-            working_trace = trace
-            if not self.channel_polarity.get(channel, True):
-                working_trace = -trace
-
-            # Get current hardware parameters
-            L = self.hardware_params["energy_L"]
-            G = self.hardware_params["energy_G"]
-            R = self.hardware_params["energy_R"]
-            P = self.hardware_params["energy_P"]
-
-            # Get fast trigger position first (raw input — no double conversion)
-            fast_result = compute_fast_trigger_validation(
-                np.array([working_trace]),
-                self.hardware_params["fast_L"],
-                self.hardware_params["fast_G"],
-                self.hardware_params["fast_threshold"],
-                baseline_index=50,
-            )
-            # Convert to FPGA format for energy filter
-            fpga_trace = convert_trace_to_FPGA(np.array([working_trace]), R)
-
-            if (
-                not fast_result["validation_passed"]
-                or not fast_result["trigger_indices"]
-            ):
-                return {"error": "No valid trigger found"}
-
-            # Convert raw-rate trigger indices to FPGA positions for energy filter
-            fast_L_v = self.hardware_params["fast_L"]
-            fast_G_v = self.hardware_params["fast_G"]
-            filter_loss = (2 * fast_L_v + fast_G_v - 1) * 5
-            trigger_index = (fast_result["trigger_indices"][0] + filter_loss) // 5
-
-            # Use energy filter computation instead
-            energy_result = compute_energy_filter(
-                fpga_trace, R, L, G, baseline_index=50
-            )
-            energy_data = (
-                energy_result["energy_results"][0]
-                if energy_result.get("energy_results")
-                else []
-            )
-
-            # Calculate energy at peak sample position
-            slow_filter_range = 2**R
-            samples_per_energy_cycle = (
-                slow_filter_range * 5
-            )  # Convert to raw sample timing
-
-            # Calculate peak sample position
-            ramp_duration = (L + G) * samples_per_energy_cycle
-            flat_area_start = ramp_duration
-            flat_area_length = P * samples_per_energy_cycle
-            peak_sample_offset = flat_area_start + (flat_area_length // 2)
-
-            # Calculate raw sample position
-            fast_trigger_raw_pos = trigger_index * samples_per_energy_cycle
-            peak_sample_raw_pos = fast_trigger_raw_pos + peak_sample_offset
-
-            # Get energy value from energy filter
-            energy_index = int(peak_sample_raw_pos // samples_per_energy_cycle)
-
-            calculated_energy = None
-            if 0 <= energy_index < len(energy_data):
-                calculated_energy = energy_data[energy_index]
-
-            # Also calculate using the hardware energy filter function
-            energy_result = compute_energy_filter(
-                fpga_trace,
-                R=R,
-                L=L,
-                G=G,
-                P=P,
-                decay_ns=self.hardware_params["decay_ns"],
-                trigger_indices=[trigger_index],
-                baseline_index=50,
-            )
-
-            hardware_calculated_energy = None
-            if energy_result["energy_values"]:
-                hardware_calculated_energy = energy_result["energy_values"][0]
-
-            return {
-                "channel": channel,
-                "calculated_energy_manual": calculated_energy,
-                "calculated_energy_hardware_function": hardware_calculated_energy,
-                "pixie_reported_energy": pixie_reported_energy,
-                "peak_sample_position": peak_sample_raw_pos,
-                "trigger_position": fast_trigger_raw_pos,
-                "energy_index": energy_index,
-                "parameters": {"L": L, "G": G, "R": R, "P": P},
-                "energy_at_peak": calculated_energy,
-            }
-
-        except Exception as e:
-            return {"error": f"Energy verification failed: {str(e)}"}
 
     def clear_data(self):
         # Clear histogram data
