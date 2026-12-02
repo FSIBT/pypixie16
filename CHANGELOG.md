@@ -6,205 +6,150 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-01
+
+This release adds `pixie16-scope`, a live oscilloscope and spectrum
+viewer, and a rewritten multiprocessing pipeline with the `pixie16-daq`
+GUI. The list-mode reader is about four times faster. The repository
+moved to GitHub, and tests now run on Linux, Windows and macOS. Many
+bugs were fixed; see below.
+
 ### Breaking changes
-- `pixie16-scope` takes `--slot <N>` instead of `--module <N>`
-- `config.load_config` raises `config.ConfigError` instead of exiting
-- `Settings.get_by_name`/`set_by_name` raise a `KeyError` for names that
-  appear more than once (e.g. `rev`) instead of returning one of them
-- `compute_fast_trigger_validation`: `baseline_stats["baseline_index"]`
-  is now in FPGA cycles (10 ns)
-- `data_rate_from_file` returns `{}` instead of `0` when there are no events
-- `pixie16.tasks` moved to `pixie16.pipeline.tasks`, so for example use
-  `from pixie16.pipeline.tasks import TakeData`
+- Python 3.11 or newer is required (3.9 and 3.10 are no longer
+  supported); the `fast` extra (`cbitstruct`) was removed
+- `pixie16.tasks` moved to `pixie16.pipeline.tasks`, e.g.
+  `from pixie16.pipeline.tasks import TakeData`; the `SetDefaults` task
+  was removed
 - `pixie16.pipeline` is now a package and `Task` and `Pipeline` were
-  refactored, so custom tasks may need to be updated
-- The `SetDefaults` task was removed
-- Python 3.9 and 3.10 and the `fast` extra (`cbitstruct`) are no longer supported
-- `Settings` now uses the same values as settings dicts, e.g., times are
-  in us instead of raw FPGA values
+  rewritten, so custom tasks may need to be updated; set defaults in
+  `do_init`, since `do_configure` is only called with a non-empty
+  configuration
+- `Pipeline.stop()` sends STOP to the first task only, and STOP is passed
+  down the chain; `Pipeline.quit()` stops tasks that are still running
+  (calling their `do_stop`) and quits the tasks in chain order
+- `Settings` uses the same values as settings dicts, e.g. times in us
+  instead of raw FPGA values; `Settings.get_by_name`/`set_by_name` raise
+  a `KeyError` for names that appear more than once (e.g. `rev`)
+- `Settings.from_file` on a `.set` file converts in memory and no longer
+  writes `.json` files; unknown file types raise `ValueError`
+- Library functions no longer call `sys.exit`: `config.load_config`
+  raises `config.ConfigError`, and `boot_module`, `init_system`,
+  `load_dsp_parameters_from_file`, `save_dsp_parameters_as_json`,
+  `control.boot` and `control.init_and_boot` return success as a bool
+- `pixie16-scope` takes `--slot <N>` instead of `--module <N>`
+- `compute_fast_trigger_validation`: `baseline_stats["baseline_index"]`
+  is in FPGA cycles (10 ns)
+- `data_rate_from_file` returns `{}` instead of `0` when there are no
+  events; data rates are in MiB/s
 
 ### Added
-- `pixie16.helper.parse_runtime` to parse durations like `1m`, `90m`,
-  `1.5h`, `1h30m` or `25s` (plain numbers are seconds)
-- Documentation: user guide for pixie16-scope with screenshots, pages for
-  pixie16-convert-settings and pixie16-change-setting; README with CI,
-  Python version, license and ruff badges
-- `pixie16-convert-settings` command to convert old `.set` files to `.json`
-- pixie16-scope: headless tests; hardware integration tests rewritten
-  against the real API (`pytest --hardware`, slot from `PIXIE16_TEST_SLOT`)
-- SDK errors print in red to stderr; `C_library_sdk.add_error_handler`
-  and `remove_error_handler` let applications show them (pixie16-scope
-  shows them in the status bar)
-- `C_library_sdk.is_mocked()`, `config.ConfigError`,
-  `list_mode_data_reader.CorruptDataError`
-- `pixie16-change-setting` and `pixie16-live-coincidence` commands (moved
-  from the top-level scripts into `pixie16.cli`)
-- `--slots` option for `pixie16-parameter-scan`
-- `trigger_indices_fpga` in the result of `compute_fast_trigger_validation`
-- Tests: CLI smoke tests, `.set` settings files, settings comparison,
-  data rates, corrupt list-mode data, analyze, plot, binary browser and
-  coincidence GUI; hardware tests only run with `pytest --hardware`
-- Python 3.14 and 3.15 support
-- CI: tests run on Linux, Windows and macOS, plus a ruff lint check
-- new pixie16-scope: live view of data and ability to replay binary data files
-- Tests: synthetic event tests, API coverage, and benchmarks for list-mode reader
-- Pipeline: persistent tasks with ZMQ-based communication
-- Pipeline: comprehensive status reporting with memory usage and CPU tracking
-- Pipeline: heartbeat monitoring and error propagation
-- Tasks: new DummyData and TakeData tasks for testing
-- pixie16-daq: new Qt-based GUI application for data acquisition with
-  pipeline management and real-time status monitoring
-- Settings class now stores the original values, but uses the
-  same values as used when settings values using a dict, e.g., units
-  for times are in us, instead of raw FPGA values.
-- When comparing settings, you can now compare either the derived
-  values or the raw values.
-- Ability to redirect logfile to a directory using an environmental
-  variable (`PIXIE16_LOG_DIR`) or a "Logging"->"logdir" entry in the
+- `pixie16-scope`: live traces, energy spectra, filter and coincidence
+  views and parameter tuning, with replay of list-mode files without
+  hardware; SDK errors are shown in its status bar
+- `pixie16-daq`: Qt GUI to run pipelines, with status, CPU and memory of
+  every task
+- Pipeline: persistent tasks communicating over ZeroMQ, with status
+  reports, heartbeats and error propagation; DummyData and TakeData tasks
+- Commands `pixie16-convert-settings` (old `.set` files to `.json`),
+  `pixie16-change-setting` and `pixie16-live-coincidence`; `--slots`
+  option for `pixie16-parameter-scan`
+- `pixie16.helper.parse_runtime` for durations like `1m`, `90m`, `1.5h`,
+  `1h30m` or `25s`
+- SDK errors are printed in red to stderr, and
+  `C_library_sdk.add_error_handler`/`remove_error_handler` let
+  applications show them; `C_library_sdk.is_mocked()`
+- `config.ConfigError` and `list_mode_data_reader.CorruptDataError`
+- `data_rate_from_file`, `data_rate_per_channel_from_file` and
+  `timestamps_and_sizes_from_files_generator` to scan list-mode files
+- Settings: compare derived or raw values; `Settings` keeps the original
+  values
+- Log files can be redirected with the environment variable
+  `PIXIE16_LOG_DIR` or a `logdir` entry in the `Logging` section of the
   config file
-- Function `data_rate_from_file` to get data rate in MB/s
-- Function `timestamps_and_sizes_from_files_generator` for efficient event scanning
+- `trigger_indices_fpga` in the result of `compute_fast_trigger_validation`
+- Python 3.14 and 3.15 support
+- Documentation: pixie16-scope user guide, pages for the new commands
+- Tests: command line tools, GUIs (offscreen), pipeline end to end with
+  real processes, settings files, list-mode reader (synthetic events,
+  corrupt data, benchmarks); tests that need a crate only run with
+  `pytest --hardware`
 
 ### Changed
-- Tasks: DummyData sends a list with one array per module (like
-  `read_list_mode_fifo`) from a recording installed with the package;
-  ConvertToEvents and GatherData accept lists and dicts
-- Tasks: TakeData boots on the first start, takes one run per start and
-  sends FINISHED after the runtime; stopping ends the run early
-- Pipeline: `Pipeline.stop()` sends STOP only to the first task; it is
-  passed down the chain, so every task finishes its queue and calls
-  `do_stop` once, in order
-- Pipeline: `Pipeline.quit()` quits the tasks in chain order (data sent
-  by `do_stop` still reaches the later tasks), waits up to `timeout`
-  seconds (default 30) per task and then terminates it, and closes its
-  socket and ZeroMQ context
-- Pipeline: quitting a task that is still running calls its `do_stop`
-  (e.g. closing an application during a run now ends the run and saves
-  data), and `do_quit` is now actually called
-- CI: the documentation build fails on Sphinx warnings
-- `boot_module`, `init_system`, `load_dsp_parameters_from_file`,
-  `save_dsp_parameters_as_json`, `control.boot` and `init_and_boot`
-  return success as a bool instead of exiting or returning None
-- `Settings.from_file` on a `.set` file converts in memory and no longer
-  writes `.json` files
-- Data rates are documented as MiB/s (the values are unchanged)
-- `LiveDataReader` stops on corrupt stream data instead of spinning forever
+- List-mode reader about 4x faster (51k to 217k events/s); it no longer
+  needs bitstruct/cbitstruct
+- Pipeline: an idle task waits for messages instead of using 100% CPU;
+  `None` and empty containers mean "nothing to send"
+  (`pipeline.task.has_data`)
+- Tasks: DummyData sends recorded data in the format of
+  `read_list_mode_fifo` (a list with one array per module) from a file
+  installed with the package; ConvertToEvents and GatherData accept lists
+  and dicts; TakeData takes one run per start and sends FINISHED after
+  the runtime
+- `LiveDataReader` stops on corrupt data instead of spinning forever
 - Deprecated: the unused `buffer_size` argument of `read_list_mode_data`
   and `read_list_mode_data_as_events`
-- The repository moved from Bitbucket to https://github.com/FSIBT/pypixie16
-- CI now runs on GitHub Actions and releases are published on `v*` tags
-- List mode reader performance: 4.25x faster (51K → 217K events/sec)
-- Updated copyright year to 2026
-- Updated author list in pyproject.toml
-- Switched to using ruff instead of pyupgrade and black
-- Minimum python required: 3.11 (to stay in sync with numpy and pandas)
-- Update for numpy 2.0: numpy.ndarray no longer uses newbyteorder directly
-- Better error message if binary files are loaded out of order
-- DataAcquisition UI: improved layout and status display
-- Pipeline: refactored with better error handling and task lifecycle management
-- Tasks: improved queue management and status reporting frequency
+- The repository moved from Bitbucket to https://github.com/FSIBT/pypixie16;
+  CI runs on GitHub Actions (Linux, Windows, macOS), the documentation
+  build fails on warnings, and releases are published from `v*` tags
+- Switched to ruff for linting and formatting; updated for numpy 2;
+  switched from docopt to docopt-ng
+- Updated copyright year and author list
 
 ### Fixed
-- pixie16-daq: crashed on start (missing argument), crashed when starting
-  a run with a duration like `1m` and ignored such durations for MCA and
-  traces, showed every task as active, and did not reset the UI when a
-  run finished or failed (a failed task now stops the run and shows a
-  message)
-- Tasks: DummyData sent garbage (byte-swapped test file read as bytes),
-  needed the source tree and never sent FINISHED; pixie16-daq ran
-  PickSingleModule before ConvertToEvents
-- Tasks: SortEvents failed when not configured; GatherData could not save
-  data (`datetime.today`) and ignored `binary_save_path`
-- Pipeline: data checks failed for numpy arrays ("truth value of an array
-  is ambiguous") and dropped `0`/`False`; only `None` and empty
-  containers mean "nothing to send" (`pipeline.task.has_data`)
-- Pipeline: a running task with an empty queue used 100% CPU
-- Pipeline: a failing `do_start`/`do_stop` was reported but the task
-  continued as if nothing happened; it now stays PANICKING (FINISHED is
-  still passed on, so the pipeline still finishes)
-- Pipeline: `do_stop` was called twice per task on `Pipeline.stop()`
-- pixie16-scope: the raw traces axis said volts but shows ADC counts
-- pixie16-scope: plots were not updated with the last events when a run
-  or replay ended (a short replay showed nothing), and tabs opened after
-  a run ended stayed empty
-- `pixie16-parameter-scan --help` and `--list-parameters` crashed on
-  Windows (Python < 3.15) when the output was piped (non-ASCII `μs`)
-- pixie16-scope: Start overwrote every channel with channel 0's
-  trigger, energy and trace settings; Apply while stopped started a
-  hardware run; polarity was read from the wrong ChanCSRa bit when
-  loading settings; channel 6 was always added to the channel list
-- pixie16-scope: live List Mode events updated widgets from the reader
-  thread, and replay flooded the Qt event queue
-- pixie16-scope: closing the window or Ctrl+C left timers, threads and
-  the hardware run active; plot timers ran while idle
-- pixie16-scope: Load Preset always failed, and loading settings from a
-  file or defaults claimed to apply values that were not written
-- pixie16-scope: auto-save kept saving the old plotter after a mode
-  switch and never saved MCA data; high memory use silently wiped data
-  every second; the persistence histogram smeared counts when its range
-  grew and clipped negative traces; unknown modes changed hardware
-  settings before being rejected; `update_parameter` did not validate
-- `change_setting_from_dict` wrote module 0's values to the second and
-  later modules for module bit parameters
-- `take_MCA_spectra` polled list positions instead of module numbers;
-  `take_list_mode_data` ignored `modules` and mis-reported progress
-- Mock mode: wrong function names in messages, helpers and imported
-  classes were mocked, a segfault in `read_statistics_from_module`, and
-  `from pixie16 import *` failed
-- SDK error messages contained NUL padding; writing numpy values and
-  TrigConfig/FastTrigBackplaneEna bit lists failed
+- Control: `change_setting_from_dict` wrote module 0's values to the
+  other modules for module bit parameters; `take_MCA_spectra` polled the
+  wrong modules; `take_list_mode_data` ignored `modules`; writing numpy
+  values and TrigConfig/FastTrigBackplaneEna bit lists failed; SDK error
+  messages contained NUL padding; output file numbering in
+  `run_list_mode`; progress bar of `take_MCA_spectra`
+- Mock mode: wrong function names in messages, helpers were mocked, a
+  segfault in `read_statistics_from_module`, `from pixie16 import *` failed
 - `config.get_sdk`: PATH separator on Linux/macOS and DLL lookup on Windows
-- Library code no longer calls `sys.exit`
-- `scan.py` and `pixie16-parameter-scan` were not functional; only time
-  parameters are converted from ns to us
-- `pixie16-scope` could not select a slot; several CLIs parsed arguments
-  at import time
-- `Settings.from_file` on a `.set` file returned None
-- `convert_old_settings`: appended to existing json files, could write
-  settings and stats to the same file, failed with numpy 2 and `Path`
-  arguments
-- `OldSettings.OffsetVoltage` had the wrong sign
-- `Settings.from_dict` modified its input
-- `compare_module_setting` skipped module-level differences and keys
-  present on only one side, and failed for settings created with `from_dict`
-- `sort_events_by_channel` ignored `channel_list`
-- `read_list_mode_data` did not print the out-of-order hint
-- `data_rate` functions with a single path or an empty list
-- `read_mca_mode_data` failed (missing numpy import)
-- Empty files in a list of list-mode files are skipped
-- Corrupt event headers raise `CorruptDataError` instead of hanging
-- analyze: 1-D input in `get_fast_trigger_index`/`calculate_CFD`,
-  `calculate_CFD` default thresholds, rounding of L/G in
-  `calculate_filter`, `filter_range` handling, baseline window in
+- Settings: `Settings.from_file(.set)` returned None; `convert_old_settings`
+  appended to existing files, could write settings and stats to the same
+  file and failed with numpy 2; `OldSettings.OffsetVoltage` had the
+  wrong sign; `Settings.from_dict` modified its input;
+  `compare_module_setting` skipped module-level differences and
+  one-sided keys
+- List-mode reader: corrupt headers hung the reader (now
+  `CorruptDataError`); the stream reader could get stuck on partial
+  events; empty files; `sort_events_by_channel` ignored `channel_list`;
+  better hint when files are given out of order; `read_mca_mode_data`
+  failed; `data_rate` functions with a single path or an empty list
+- analyze: 1-D input, `calculate_CFD` default thresholds, rounding of
+  filter lengths, `filter_range`, baseline window of
   `compute_fast_trigger_validation` (included the pulse and skewed
-  energies), linearity fit without triggers
-- plot: `MCA` with `ax` and `pdf`, `CFD` filter units and CFD mark
-  pairing, `advindexing_roll` modifying its input
+  energies); plot: `MCA` with `ax` and `pdf`, `CFD` filter units and
+  marks
+- Pipeline: numpy arrays as data ("truth value of an array is
+  ambiguous"); a failed `do_start`/`do_stop` was ignored; `do_stop` ran
+  twice on stop; `do_quit` never ran and quitting could hang
+- Tasks: DummyData sent garbage and never finished; SortEvents failed
+  when not configured; GatherData could not save data and ignored
+  `binary_save_path`; TakeData did not work
+- pixie16-daq: crashed on start and with durations like `1m`, showed
+  every task as active, and did not react when a run finished or failed
+- pixie16-scope: Start overwrote all channels with channel 0's settings;
+  Apply while stopped started a run; polarity read from the wrong bit;
+  thread-safety of live List Mode; shutdown left timers, threads and the
+  run active; presets and settings files were not applied; auto-save,
+  persistence histogram and memory handling; plots not updated at the
+  end of a run; the raw traces axis is in ADC counts, not volts; crashes
+  from concurrent calls into the C library
+- pixie16-scope: default settings could not be loaded without the
+  `importlib_resources` backport
 - pixie16-binary-browser: start with matplotlib >= 3.9, single-channel
-  files, state when loading another file, stale trigger positions,
-  traces of different lengths
-- pixie16-coincidence: crashes for large delays, loading settings, and
-  loaded settings not used in the plot
-- pixie16-scope: crashes from concurrent calls into the C library and
-  from filters that do not fit into the trace length
-- pixie16-scope: hardware parameters are applied asynchronously and only
-  when requested, and acquisition restarts after applying them
-- pixie16-scope: trace alignment and energy, fast trigger, SCA and
-  coincidence logic displays
-- pixie16-scope: replay of binary files, including format validation
-- Handling of output file numbering in `run_list_mode`
-- Don't remove channels variable when using `change_setting_from_dict`
-- ListModeDataReader in combination with Streamreader could get stuck
-  when only a partial event was in the buffer that was longer than 4
-  words
-- Comparing settings did not print second value
-- Progress bar display when taking MCA data with `take_MCA_spectra`
-- Switch from docopt to docopt-ng
+  files, loading another file, traces of different lengths
+- pixie16-coincidence: crashes for large delays, loading settings
+- pixie16-parameter-scan and `scan.py` were not functional, and `--help`
+  crashed on Windows when piped; pixie16-scope could not select a slot;
+  several commands parsed their arguments at import time
+- Comparing settings did not print the second value
 
 ### Removed
-- `tests/files/bin/pixie16-data-01.bin`, a byte-swapped copy of
-  `pixie16_binary_data-full.bin`
-- Dependency on bitstruct and cbitstruct packages
+- `tests/files/bin/pixie16-data-01.bin` (a byte-swapped copy of
+  `pixie16_binary_data-full.bin`)
+- `requirements.txt` (out of date; the dependencies are in `pyproject.toml`)
 
 ## [3.1.0] 2025-02-15
 

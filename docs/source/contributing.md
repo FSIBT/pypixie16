@@ -52,8 +52,8 @@ for the version, commit this to `main`, and then create and push a tag
 that starts with `v`:
 
 ```
-git tag -a v3.2.0 -m "Release 3.2.0"
-git push origin v3.2.0
+git tag -a v4.0.0 -m "Release 4.0.0"
+git push origin v4.0.0
 ```
 
 The tag runs the tests, waits for a maintainer to approve the deployment
