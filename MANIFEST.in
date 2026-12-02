@@ -1,9 +1,7 @@
+# setuptools-scm adds all files tracked by git to the sdist
 include README.md
 include COPYRIGHT.txt
 include LICENSE.txt
-include pixie16/_version.py
-include pixie16/data/*json
-recursive-include docs *rst *md
 #
 prune docs/build
 prune scratch
