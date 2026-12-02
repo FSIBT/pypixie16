@@ -1,5 +1,5 @@
 import time
-import pathlib
+from importlib.resources import files
 
 import numpy as np
 
@@ -9,12 +9,25 @@ from .. import task
 PAUSE: float = 0.2
 DEFAULT_MODULES: list[int] = [2]
 DEFAULT_RUNTIME: int = 2
-DEFAULT_CHUNK_SIZE: int = 20_000
+DEFAULT_CHUNK_SIZE: int = 20_000  # 32-bit words per chunk
+
+# a short list-mode recording (module in slot 2, channels 9 and 10)
+DATA_FILE = "dummy-list-mode-data.bin"
 
 
 class DummyData(task.Task):
     """
-    Sends dummy data into the pipeline.
+    Sends recorded list-mode data into the pipeline, as if it came from
+    the pixie16.
+
+    Like ``control.read_list_mode_fifo``, every item it sends is a list
+    with one array of 32-bit words per module. The chunks are cut at
+    fixed sizes, so events are split between chunks, as they are when
+    reading the FIFO. The recording is repeated until ``runtime``
+    seconds have passed; then the task sends FINISHED.
+
+    Configuration: ``modules`` (list of slots), ``runtime`` (s) and
+    ``chunk_size`` (words per chunk).
     """
 
     def do_init(self):
@@ -25,14 +38,8 @@ class DummyData(task.Task):
             This method extends ``Task.do_init``.
         """
 
-        self.data = np.fromfile(
-            pathlib.Path(__file__).parent.parent.parent.parent.parent
-            / "tests"
-            / "files"
-            / "bin"
-            / "pixie16-data-01.bin",
-            dtype=np.uint8,
-        )
+        with (files("pixie16") / "data" / DATA_FILE).open("rb") as f:
+            self.data = np.frombuffer(f.read(), dtype="<u4")
 
         self.config = {
             "modules": DEFAULT_MODULES,
@@ -44,6 +51,8 @@ class DummyData(task.Task):
         self.modules = DEFAULT_MODULES
         self.runtime = DEFAULT_RUNTIME
         self.chunk_size = DEFAULT_CHUNK_SIZE
+        self.position = 0
+        self.time_start = time.time()
 
     def do_configure(self, config: dict):
         """
@@ -78,16 +87,15 @@ class DummyData(task.Task):
 
         # Checking runtime.
         if time.time() - self.time_start >= self.runtime:
-            return self.stop()
+            self.send_finished()
+            return None
 
         time.sleep(PAUSE)
 
         # Chuncking dummy data.
-        if self.position + self.chunk_size < len(self.data):
-            binary = self.data[self.position : self.position + self.chunk_size]
-            self.position += self.chunk_size
-        else:
-            binary = self.data[self.position :]
+        binary = self.data[self.position : self.position + self.chunk_size]
+        self.position += self.chunk_size
+        if self.position >= len(self.data):
             self.position = 0
 
-        return {module: binary for module in self.modules}
+        return [binary.copy() for _ in self.modules]

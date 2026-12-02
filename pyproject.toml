@@ -91,7 +91,7 @@ exclude-newer = "7 days"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"pixie16" = ["py.typed", "*.json", "*.bin"]
+"pixie16" = ["py.typed", "*.json", "*.bin", "data/*.json", "data/*.bin"]
 
 [tool.setuptools_scm]
 write_to = "src/pixie16/_version.py"
