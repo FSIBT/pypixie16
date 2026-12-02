@@ -86,6 +86,11 @@ class SortEvents(task.Task):
             "sort_start_time": DEFAULT_SORT_START_TIME,
             "sort_all_start_time": DEFAULT_SORT_ALL_START_TIME,
         }
+        # defaults, in case the task is not configured
+        self.N_to_sort = DEFAULT_SORT_NUMBER_TO_SORT
+        self.sort_size = DEFAULT_SORT_SIZE
+        self.start_time = DEFAULT_SORT_START_TIME
+        self.all_start_times = DEFAULT_SORT_ALL_START_TIME
 
     def do_configure(self, config_dict: dict):
         """
