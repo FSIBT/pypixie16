@@ -669,3 +669,26 @@ def test_live_reader_error_stops_acquisition_and_is_shown(scope, qapp):
     message = scope.statusBar().currentMessage()
     assert "Acquisition stopped" in message
     assert "Corrupt data" in message
+
+
+def test_calculated_energy_mode_records_events(scope, capsys):
+    """The experimental calculated-energy histogram mode records a pulse."""
+    import numpy as np
+
+    plotter = scope.spectrum_tab
+    histogram = plotter.histogram_tab
+    histogram.energy_source_combo.setCurrentText("Calculated from traces")
+    assert histogram.use_calculated_energy
+    assert "experimental" in histogram.energy_source_combo.toolTip().lower()
+
+    channel = plotter.channels[0]
+    t = np.arange(2000)
+    rise = 200
+    trace = 100 + np.where(t >= rise, 100 * np.exp(-(t - rise) / 5000.0), 0.0)
+    trace = trace.astype(np.uint16)
+
+    before = len(histogram.energy_data[channel])
+    histogram.add_trace_for_energy_calculation(channel, trace, plotter.hardware_params)
+
+    assert "Error calculating energy" not in capsys.readouterr().out
+    assert len(histogram.energy_data[channel]) == before + 1

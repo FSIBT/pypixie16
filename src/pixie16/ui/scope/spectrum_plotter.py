@@ -296,8 +296,13 @@ class ContinuousSpectrumPlotter(QWidget):
         self.energy_source_combo.addItem("Pixie-reported")
         self.energy_source_combo.addItem("Calculated from traces")
         self.energy_source_combo.setMaximumWidth(120)
+        self.energy_source_combo.setItemData(
+            1,
+            "Experimental: this energy calculation is not validated yet",
+            Qt.ItemDataRole.ToolTipRole,
+        )
         self.energy_source_combo.setToolTip(
-            "Choose energy calculation method:\n- Pixie-reported: Use hardware energy values\n- Calculated: Compute energy from raw traces using filter parameters"
+            "Choose energy calculation method:\n- Pixie-reported: Use hardware energy values\n- Calculated (experimental, not validated yet): Compute energy from raw traces using filter parameters"
         )
         self.energy_source_combo.currentTextChanged.connect(
             self.on_energy_source_changed
@@ -384,9 +389,12 @@ class ContinuousSpectrumPlotter(QWidget):
                 baseline_index=50,
             )
 
+            # trigger_indices holds one array of trigger positions per trace
+            trigger_indices = fast_result["trigger_indices"]
             if (
                 not fast_result["validation_passed"]
-                or not fast_result["trigger_indices"]
+                or not trigger_indices
+                or len(trigger_indices[0]) == 0
             ):
                 print(
                     "[orange3]WARNING[/] No trigger found, using the first 20% of the trace to estimate baseline"
@@ -407,7 +415,8 @@ class ContinuousSpectrumPlotter(QWidget):
             fast_L = hardware_params["fast_L"]
             fast_G = hardware_params["fast_G"]
             filter_loss = (2 * fast_L + fast_G - 1) * 5
-            trigger_index = (fast_result["trigger_indices"][0] + filter_loss) // 5
+            # first trigger of the (only) trace, as a scalar
+            trigger_index = (int(trigger_indices[0][0]) + filter_loss) // 5
 
             # FPGA trace needed by compute_three_sums / compute_energy_filter
             fpga_trace = convert_trace_to_FPGA(np.array([trace]), R)
