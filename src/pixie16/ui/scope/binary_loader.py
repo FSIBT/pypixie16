@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
 )
 
 from pixie16.read import read_list_mode_data_as_events
+from pixie16.read.list_mode.list_mode_data_reader import VALID_HEADER_LENGTHS
 
 
 class BinaryReplayThread(QThread):
@@ -362,12 +363,12 @@ class BinaryFileLoader(QWidget):
         slot = (w0 >> 4) & 0xF
         energy = w3 & 0xFFFF
 
-        # Header length must be 4, 6, 8, 10, 12, or 14 (standard Pixie-16 values)
-        valid_header_lengths = {4, 6, 8, 10, 12, 14}
-        if header_length not in valid_header_lengths:
+        # Header length must be one the list mode reader understands
+        # (4..18, including energy sums and QDC sums)
+        if header_length not in VALID_HEADER_LENGTHS:
             return (
                 f"Invalid header length {header_length} in first event.\n"
-                f"Expected one of {sorted(valid_header_lengths)}.\n\n"
+                f"Expected one of {sorted(VALID_HEADER_LENGTHS)}.\n\n"
                 f"This file does not appear to be a Pixie-16 list mode binary."
             )
 

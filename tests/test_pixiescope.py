@@ -593,3 +593,18 @@ def test_raw_traces_axis_is_in_adc_counts(scope):
     """The raw traces are plotted as ADC values, not volts."""
     label = scope.spectrum_tab.raw_plot_widget.getAxis("left").labelText
     assert label == "Amplitude (ADC counts)"
+
+
+@pytest.mark.parametrize("header_length", [4, 14, 16, 18])
+def test_binary_validation_accepts_all_header_lengths(tmp_path, header_length):
+    """Headers with energy sums and QDC sums (16/18 words) are valid files."""
+    import struct
+
+    from pixie16.ui.scope.binary_loader import BinaryFileLoader
+
+    event_length = header_length
+    w0 = (event_length << 17) | (header_length << 12) | (2 << 4) | 3
+    words = [w0, 0, 0, 1234] + [0] * (header_length - 4)
+    path = tmp_path / "events.bin"
+    path.write_bytes(struct.pack(f"<{len(words)}I", *words))
+    assert BinaryFileLoader._validate_binary_file(str(path)) is None
