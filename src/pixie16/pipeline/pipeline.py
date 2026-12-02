@@ -76,6 +76,7 @@ class Pipeline:
         self.socket_router = self.context.socket(zmq.ROUTER)
         port = self.socket_router.bind_to_random_port("tcp://127.0.0.1")
         self.address_router = f"tcp://127.0.0.1:{port}"
+        self._closed = False
 
     def create_task(self, name: str):
         """Create and register a new task process.
@@ -131,7 +132,11 @@ class Pipeline:
         if "status" in report and report["status"] == Status.PANICKING:
             self.status = Status.PANICKING
 
-        if "task finished" in report and name == self.tasks_active[-1]:
+        if (
+            "task finished" in report
+            and self.tasks_active
+            and name == self.tasks_active[-1]
+        ):
             self.status = Status.FINISHED
 
     def handle_print(self, name: str, string: str) -> None:
@@ -204,6 +209,10 @@ class Pipeline:
         now = time.time()
 
         # Pausing & disconnecting old tasks.
+        # The ROUTER drops messages to tasks that have not connected yet, so
+        # this first CONNECT (which only resets the connections) can be lost
+        # for new tasks. That is fine: we wait for every task to report
+        # below, and only then send the CONNECT with the real addresses.
         for name in [*self.tasks_all, *tasks_active]:
             self.create_task(name)
             self.send_connect(name, None, False, False)
@@ -244,18 +253,60 @@ class Pipeline:
         self.update_active_tasks_status(Message.START)
 
     def stop(self) -> None:
+        """Stop the pipeline.
+
+        STOP is sent to the first task only. Each task finishes its queue,
+        calls ``do_stop`` once and passes STOP on to the next task, so that
+        data sent by ``do_stop`` still reaches the tasks further down.
+        """
         self.status = Status.WAITING
-        self.update_active_tasks_status(Message.STOP)
+        if not self.tasks_active:
+            return
+        msg = pickle.dumps(Message.STOP)
+        self.socket_router.send_multipart([self.tasks_active[0].encode(), msg])
 
-    def quit(self) -> None:
+    def quit(self, timeout: float = 30) -> None:
+        """Quit all tasks and close the pipeline.
+
+        The tasks of the chain quit one after the other, starting with the
+        first one: a task that is still running calls ``do_stop`` when it
+        quits, and the data and FINISHED message it sends then still reach
+        the tasks further down, which are still running. Tasks that are not
+        part of the chain quit afterwards.
+
+        Parameters:
+            timeout: Seconds to wait for each task to exit before it is
+                terminated.
+        """
+        if self._closed:
+            return
         self.status = Status.DYING
-
-        for name in self.tasks_all:
+        order = [name for name in self.tasks_active if name in self.tasks_all]
+        order += [name for name in self.tasks_all if name not in order]
+        for name in order:
+            task = self.tasks_all[name]
             msg = pickle.dumps(Message.QUIT)
             self.socket_router.send_multipart([name.encode(), msg])
+            deadline = time.time() + timeout
+            while task.is_alive() and time.time() < deadline:
+                # keep receiving reports, prints and errors while waiting
+                if not self.poll():
+                    task.join(0.01)
+            if task.is_alive():
+                print(f"[red]ERROR[/] task {name} did not quit, terminating it")
+                task.terminate()
+                task.join(1)
+        while self.poll():
+            pass
+        self.close()
 
-        for task in self.tasks_all.values():
-            task.join()
+    def close(self) -> None:
+        """Close the pipeline's socket and ZeroMQ context."""
+        if self._closed:
+            return
+        self._closed = True
+        self.socket_router.close(linger=0)
+        self.context.term()
 
     def send_kill(self, name: str):
         """
@@ -272,11 +323,10 @@ class Pipeline:
         """
         Kills all tasks.
         """
-
         self.status = None
-
         for name in self.tasks_all:
             self.send_kill(name)
+        self.close()
 
     def configure(self, config: dict[str, typing.Any]) -> None:
         """

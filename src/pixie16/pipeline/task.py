@@ -34,6 +34,7 @@ import collections
 import multiprocessing
 
 import zmq
+import numpy as np
 import psutil
 
 from .error import Error
@@ -42,6 +43,29 @@ from .message import Message
 
 
 SECONDS_WAIT = 0.1
+# how long a running task with an empty queue waits for the next message
+MS_IDLE_POLL = 10
+# how long sends to the next task may block while quitting
+MS_SEND_TIMEOUT_QUIT = 2000
+# how long sockets try to deliver outgoing messages when they are closed
+MS_LINGER = 1000
+
+
+def has_data(data: typing.Any) -> bool:
+    """Decide whether ``data`` should be processed or sent to the next task.
+
+    ``None`` and empty containers (list, tuple, dict, str, an empty numpy
+    array, ...) mean "nothing to send". Everything else is data, including
+    non-empty numpy arrays and falsy values such as ``0`` or ``False``.
+    """
+    if data is None:
+        return False
+    if isinstance(data, np.ndarray):
+        return data.size > 0
+    try:
+        return len(data) > 0
+    except TypeError:
+        return True
 
 
 class Task(multiprocessing.Process):
@@ -143,6 +167,10 @@ class Task(multiprocessing.Process):
         self._address_push = None
         self._address_pull = None
         self._address_dealer = None
+        self._poller = None
+        self._is_start = False
+        self._is_final = False
+        self._quit_requested = False
 
         # get's set in pipeline before starting the task
         self.address_router = None
@@ -154,7 +182,10 @@ class Task(multiprocessing.Process):
 
     def do_init(self) -> None:
         """
-        ``init`` callback.
+        ``init`` callback, called once when the task process starts.
+
+        Set all defaults here: ``do_configure`` is only called with a
+        non-empty configuration, so a task cannot rely on it for defaults.
         """
 
         pass
@@ -195,6 +226,8 @@ class Task(multiprocessing.Process):
     def do_configure(self, config: dict) -> None:
         """
         ``configure`` callback.
+
+        Only called with a non-empty ``config``; set defaults in ``do_init``.
 
         Parameters:
             config: Configuration for configuring.
@@ -242,9 +275,12 @@ class Task(multiprocessing.Process):
     def _handle_quit(self) -> None:
         """
         Handles ``Message.QUIT``.
+
+        Only requests the quit: ``run`` then calls ``quit``, which still needs
+        to know whether the task was running.
         """
 
-        self.status = Status.DYING
+        self._quit_requested = True
 
     def _handle_connect(
         self, address_pull: str, is_start: bool, is_final: bool
@@ -288,14 +324,10 @@ class Task(multiprocessing.Process):
             self.work()
 
         # handle left over and open files, etc.
-        try:
-            with contextlib.redirect_stdout(io.StringIO()) as out:
-                self.do_stop()
-                self.print(out.getvalue())
-        except Exception as err:
-            self.panic(Error(traceback.format_exc()))
+        self._call_hook(self.do_stop)
 
-        self.status = Status.FINISHED
+        # always pass FINISHED on, so that the rest of the chain finishes;
+        # a task whose do_stop failed stays PANICKING
         self.send_finished()
         self.report({"status": self.status})
 
@@ -307,18 +339,21 @@ class Task(multiprocessing.Process):
         """
 
         if not self._is_final:
-            msg = Message.STOP
-            self._socket_push.send_pyobj(msg)
+            self._push(Message.STOP)
 
     def send_finished(self) -> None:
         """
         Sends ``Message.FINISHED``.
+
+        A task that failed (PANICKING) keeps its status, but FINISHED is
+        still passed on, and the last task still reports that the pipeline
+        finished.
         """
-        self.status = Status.FINISHED
+        if self.status != Status.PANICKING:
+            self.status = Status.FINISHED
 
         if not self._is_final:
-            msg = Message.FINISHED
-            self._socket_push.send_pyobj(msg)
+            self._push(Message.FINISHED)
         else:
             self.send_report({"task finished": True})
 
@@ -328,13 +363,46 @@ class Task(multiprocessing.Process):
         """
         Sends ``Message.DATA``.
 
+        ``None`` and empty containers are not sent (see ``has_data``).
+
         Parameters:
             data: Data to send.
         """
 
-        if data and not self._is_final:
-            msg = Message.DATA(data)
+        if has_data(data) and not self._is_final:
+            self._push(Message.DATA(data))
+
+    def _push(self, msg: typing.Any) -> None:
+        """Send a message to the next task.
+
+        While quitting, the next task may already be gone; the send then
+        times out and the message is dropped instead of blocking forever.
+        """
+        try:
             self._socket_push.send_pyobj(msg)
+        except zmq.Again:
+            print(
+                f"{self.name}: next task did not accept {msg!r:.40}, dropped it",
+                file=sys.stderr,
+            )
+
+    def _call_hook(self, hook, *args) -> bool:
+        """Call a ``do_*`` hook and report its output.
+
+        Returns:
+            True if the hook succeeded, False if it raised (the task is
+            then PANICKING and the error has been sent to the pipeline).
+        """
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                hook(*args)
+        except Exception:
+            self.print(out.getvalue())
+            self.panic(Error(traceback.format_exc()))
+            return False
+        self.print(out.getvalue())
+        return True
 
     def flush_report(self) -> None:
         """Flushes any pending reports to the pipeline."""
@@ -418,61 +486,51 @@ class Task(multiprocessing.Process):
         self._socket_dealer.connect(self.address_router)
         self._address_push = self._socket_push.bind_to_random_port("tcp://127.0.0.1")
         self._address_push = f"tcp://127.0.0.1:{self._address_push}"
+        self._poller = zmq.Poller()
+        self._poller.register(self._socket_dealer, zmq.POLLIN)
+        self._poller.register(self._socket_pull, zmq.POLLIN)
 
-        try:
-            with contextlib.redirect_stdout(io.StringIO()) as out:
-                self.do_init()
-                self.print(out.getvalue())
-        except Exception as err:
-            self.panic(Error(traceback.format_exc()))
+        # a failing do_init leaves the task PANICKING
+        self._call_hook(self.do_init)
 
         self.report({"status": self.status, "address_push": self._address_push})
 
     def begin(self):
         """
-        Starts the task.
+        Starts the task. If ``do_start`` fails, the task stays PANICKING
+        and does not work; starting again can recover it.
         """
 
-        try:
-            with contextlib.redirect_stdout(io.StringIO()) as out:
-                self.do_start()
-                self.print(out.getvalue())
-        except Exception as err:
-            self.panic(Error(traceback.format_exc()))
-
-        self.status = Status.RUNNING
-        self.report({"status": self.status})
+        if self._call_hook(self.do_start):
+            self.status = Status.RUNNING
+            self.report({"status": self.status})
 
     def stop(self):
         """
-        Stops the task.
+        Stops the task and passes STOP on to the next task. If ``do_stop``
+        fails, the task stays PANICKING, but STOP is still passed on.
         """
 
-        try:
-            with contextlib.redirect_stdout(io.StringIO()) as out:
-                self.do_stop()
-                self.print(out.getvalue())
-        except Exception as err:
-            self.panic(Error(traceback.format_exc()))
-
-        self.status = Status.WAITING
-        self.report({"status": self.status})
+        if self._call_hook(self.do_stop):
+            self.status = Status.WAITING
+            self.report({"status": self.status})
         self._send_stop()
 
     def quit(self):
         """
-        Quits the task.
+        Quits the task: stops it if it is still running (``do_stop`` is not
+        called again for a task that already finished or stopped), calls
+        ``do_quit`` and closes the sockets.
         """
 
-        if self.status != Status.WAITING:
+        # the next task may already be gone, so don't block on sends
+        if self._socket_push:
+            self._socket_push.setsockopt(zmq.SNDTIMEO, MS_SEND_TIMEOUT_QUIT)
+
+        if self.status == Status.RUNNING:
             self.stop()
 
-        try:
-            with contextlib.redirect_stdout(io.StringIO()) as out:
-                self.do_quit()
-                self.print(out.getvalue())
-        except Exception as err:
-            self.panic(Error(traceback.format_exc()))
+        self._call_hook(self.do_quit)
 
         self.status = Status.DYING
         self.report({"status": self.status})
@@ -480,14 +538,15 @@ class Task(multiprocessing.Process):
         # Flush any remaining metadata/metrics before pulling the plug
         self.flush_report()
 
+        # give outgoing messages (final data, reports) a moment to be delivered
         if self._socket_pull:
             self._socket_pull.setsockopt(zmq.LINGER, 0)
             self._socket_pull.close()
         if self._socket_push:
-            self._socket_push.setsockopt(zmq.LINGER, 0)
+            self._socket_push.setsockopt(zmq.LINGER, MS_LINGER)
             self._socket_push.close()
         if self._socket_dealer:
-            self._socket_dealer.setsockopt(zmq.LINGER, 0)
+            self._socket_dealer.setsockopt(zmq.LINGER, MS_LINGER)
             self._socket_dealer.close()
         if self._context:
             self._context.term()
@@ -579,7 +638,8 @@ class Task(multiprocessing.Process):
 
         val = self._queue.popleft() if self._queue else None
 
-        if val or self._is_start:
+        # the first task produces data, so do_work is called without input
+        if self._is_start or has_data(val):
             if val is Message.FINISHED:
                 self.send_finished()
                 return
@@ -707,16 +767,23 @@ class Task(multiprocessing.Process):
 
             self.send_heart_beat()
 
+            if self._quit_requested or self.status == Status.DYING:
+                self.quit()
+                break
+
             if self.status == Status.RUNNING:
-                self.work()
+                if self._is_start or self._queue:
+                    self.work()
+                else:
+                    # nothing to do: wait for the next message (data or
+                    # control) instead of spinning at 100% CPU
+                    self._poller.poll(MS_IDLE_POLL)
             elif self.status == Status.WAITING:
                 self.wait()
             elif self.status == Status.FINISHED:
                 self.wait()
             elif self.status == Status.PANICKING:
                 self.wait()
-            elif self.status == Status.DYING:
-                break
             else:
                 print(f"Error unhandled run status {self.status}")
 
