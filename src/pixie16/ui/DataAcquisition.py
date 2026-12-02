@@ -350,8 +350,10 @@ class DataAcquisition(QWidget):
         print(f"selected {text}")
         match text:
             case "DummyData":
+                # same order as in a real data acquisition: events are
+                # created first, then a single module is picked
                 self.pipeline.connect(
-                    ["DummyData", "PickSingleModule", "ConvertToEvents"]
+                    ["DummyData", "ConvertToEvents", "PickSingleModule"]
                 )
             case _:
                 print("Should not happen")
