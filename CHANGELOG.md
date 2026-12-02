@@ -64,6 +64,16 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 - Function `timestamps_and_sizes_from_files_generator` for efficient event scanning
 
 ### Changed
+- Pipeline: `Pipeline.stop()` sends STOP only to the first task; it is
+  passed down the chain, so every task finishes its queue and calls
+  `do_stop` once, in order
+- Pipeline: `Pipeline.quit()` quits the tasks in chain order (data sent
+  by `do_stop` still reaches the later tasks), waits up to `timeout`
+  seconds (default 30) per task and then terminates it, and closes its
+  socket and ZeroMQ context
+- Pipeline: quitting a task that is still running calls its `do_stop`
+  (e.g. closing an application during a run now ends the run and saves
+  data), and `do_quit` is now actually called
 - CI: the documentation build fails on Sphinx warnings
 - `boot_module`, `init_system`, `load_dsp_parameters_from_file`,
   `save_dsp_parameters_as_json`, `control.boot` and `init_and_boot`
@@ -88,6 +98,14 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 - Tasks: improved queue management and status reporting frequency
 
 ### Fixed
+- Pipeline: data checks failed for numpy arrays ("truth value of an array
+  is ambiguous") and dropped `0`/`False`; only `None` and empty
+  containers mean "nothing to send" (`pipeline.task.has_data`)
+- Pipeline: a running task with an empty queue used 100% CPU
+- Pipeline: a failing `do_start`/`do_stop` was reported but the task
+  continued as if nothing happened; it now stays PANICKING (FINISHED is
+  still passed on, so the pipeline still finishes)
+- Pipeline: `do_stop` was called twice per task on `Pipeline.stop()`
 - pixie16-scope: the raw traces axis said volts but shows ADC counts
 - pixie16-scope: plots were not updated with the last events when a run
   or replay ended (a short replay showed nothing), and tabs opened after
