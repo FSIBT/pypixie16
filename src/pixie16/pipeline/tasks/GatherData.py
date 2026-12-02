@@ -15,7 +15,7 @@ class GatherData(task.Task):
     """
 
     def save_data(self, out):
-        timestamp = datetime.today().strftime("%Y-%m-%d-%H-%M-%S")
+        timestamp = datetime.datetime.today().strftime("%Y-%m-%d-%H-%M-%S")
         for k, v in out.items():
             file = self.path / f"data-mod{k}-{timestamp}-{self.file_counter:05d}.bin"
             v.tofile(str(file))
@@ -87,6 +87,10 @@ class GatherData(task.Task):
         self.binary_save_data = config.get(
             "binary_save_data", self.config["binary_save_data"]
         )
+        # only change the path if a new one is given (subclasses may set
+        # self.path themselves)
+        if "binary_save_path" in config:
+            self.path = pathlib.Path(config["binary_save_path"])
 
         # Only reset data structures if explicitly requested
         if config.get("reset_data_structures", False):
@@ -105,7 +109,10 @@ class GatherData(task.Task):
 
         self.mycounter += 1
 
-        for i, data in enumerate(value):
+        # a list with one array per module (from read_list_mode_fifo) or
+        # a dict {module: array}
+        items = value.items() if isinstance(value, dict) else enumerate(value)
+        for i, data in items:
             self.data_queue[i].append(data)
             self.data_disk[i].append(data)
 
