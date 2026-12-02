@@ -15,10 +15,7 @@ try:
 except ImportError:
     px = None
 
-try:
-    from importlib_resources import files
-except ImportError:
-    files = None
+from importlib.resources import files
 
 logger = logging.getLogger(__name__)
 
@@ -863,12 +860,6 @@ class DynamicPixieHardwareManager:
 
     def load_default_settings(self) -> bool:
         try:
-            if files is None:
-                logger.warning(
-                    "Cannot load default settings - importlib_resources not available"
-                )
-                return False
-
             data_path = files("pixie16") / "data"
             with data_path.joinpath("default.json").open("r") as f:
                 default_data = json.load(f)
