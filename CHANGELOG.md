@@ -15,6 +15,9 @@ moved to GitHub, and tests now run on Linux, Windows and macOS. Many
 bugs were fixed; see below.
 
 ### Breaking changes
+- Booting raises `BootError` (also `control.BootError`) if a firmware file
+  is missing or XIA's library reports an error; 3.1.0 exited on a
+  missing firmware file and ignored boot errors from the library
 - Python 3.11 or newer is required (3.9 and 3.10 are no longer
   supported); the `fast` extra (`cbitstruct`) was removed
 - `pixie16.tasks` moved to `pixie16.pipeline.tasks`, e.g.
@@ -43,6 +46,7 @@ bugs were fixed; see below.
   events; data rates are in MiB/s
 
 ### Added
+- `LiveDataReader.add_error_callback`
 - `pixie16-scope`: live traces, energy spectra, filter and coincidence
   views and parameter tuning, with replay of list-mode files without
   hardware; SDK errors are shown in its status bar
@@ -75,6 +79,8 @@ bugs were fixed; see below.
   `pytest --hardware`
 
 ### Changed
+- In mock mode, functions with a `call_pixie` argument run with
+  `call_pixie=False` instead of doing nothing
 - List-mode reader about 4x faster (51k to 217k events/s); it no longer
   needs bitstruct/cbitstruct
 - Pipeline: an idle task waits for messages instead of using 100% CPU;
@@ -96,6 +102,22 @@ bugs were fixed; see below.
 - Updated copyright year and author list
 
 ### Fixed
+- Pipeline: after a task failed once, the pipeline never reached
+  FINISHED; quitting skipped `do_stop` of a failed task and dropped data
+  still on its way from the previous task
+- Mock mode: `change_raw_setting_from_dict` crashed, and which functions
+  were mocked depended on the Python version
+- A configured XIA library that could not be loaded (e.g. a missing DLL)
+  silently switched to mock mode; the error is now shown
+- A quoted `logdir` in the config file failed, and a failing init left
+  the working directory changed
+- pixie16-scope: Defaults and settings files put raw DSP values into
+  fields in µs, V and ADC counts (they are now converted as in XIA's
+  SDK); the energy filter overlay was empty; files with 16/18-word
+  headers were rejected; corrupt live data froze the display while
+  memory grew (the run now stops with an error); a failed settings file
+  load did not restart the run; the experimental calculated-energy mode
+  crashed
 - Control: `change_setting_from_dict` wrote module 0's values to the
   other modules for module bit parameters; `take_MCA_spectra` polled the
   wrong modules; `take_list_mode_data` ignored `modules`; writing numpy
@@ -150,6 +172,8 @@ bugs were fixed; see below.
 - `tests/files/bin/pixie16-data-01.bin` (a byte-swapped copy of
   `pixie16_binary_data-full.bin`)
 - `requirements.txt` (out of date; the dependencies are in `pyproject.toml`)
+- Unused dependencies: numba, more_itertools, importlib-resources,
+  setuptools and setuptools_scm (only needed to build)
 
 ## [3.1.0] 2025-02-15
 
