@@ -92,6 +92,27 @@ class E2ESink(E2ECounting):
         self.report({"received": list(self.received)})
 
 
+class E2EEventSink(Task):
+    """Collects statistics about the events it receives."""
+
+    def do_init(self):
+        self.count = 0
+        self.channels = set()
+        self.slots = set()
+
+    def do_work(self, events):
+        self.count += len(events)
+        self.channels |= {e.channel for e in events}
+        self.slots |= {e.slot for e in events}
+        self.report(
+            {
+                "events": self.count,
+                "channels": sorted(self.channels),
+                "slots": sorted(self.slots),
+            }
+        )
+
+
 class E2EFailingStart(Task):
     def do_start(self):
         raise RuntimeError("do_start failed on purpose")
@@ -236,3 +257,27 @@ def test_quit_after_finish_does_not_call_do_stop_again(pipeline):
     assert report(pipeline, "E2EMiddle", "stops") == 1
     assert report(pipeline, "E2ESink", "stops") == 1
     assert report(pipeline, "E2ESink", "quits") == 1
+
+
+def test_dummy_data_through_the_event_chain(pipeline):
+    """The chain of a real data acquisition, fed by DummyData."""
+    pipeline.connect(
+        [
+            "DummyData",
+            "ConvertToEvents",
+            "PickSingleModule",
+            "SortEvents",
+            "E2EEventSink",
+        ]
+    )
+    pipeline.configure({"runtime": 1, "module": 0})
+    pipeline.start()
+
+    assert wait_until(pipeline, lambda: pipeline.status == Status.FINISHED)
+    assert wait_until(
+        pipeline, lambda: report(pipeline, "E2EEventSink", "events", 0) > 0
+    )
+    # the recording has events from channels 9 and 10 of the module in slot 2
+    assert report(pipeline, "E2EEventSink", "events") > 1000
+    assert report(pipeline, "E2EEventSink", "channels") == [9, 10]
+    assert report(pipeline, "E2EEventSink", "slots") == [2]
