@@ -40,8 +40,17 @@ class LiveDataReader:
         # Event callbacks (used by scope.py)
         self.event_callbacks = []
 
+        # Error callbacks: called from the worker thread with a message when
+        # processing stops because of an error
+        self.error_callbacks = []
+        # Message of the error that stopped processing (None if no error)
+        self.error = None
+
     def add_event_callback(self, callback: Callable[[Event], None]):
         self.event_callbacks.append(callback)
+
+    def add_error_callback(self, callback: Callable[[str], None]):
+        self.error_callbacks.append(callback)
 
     def start_processing(self):
         if self.is_running:
@@ -70,6 +79,11 @@ class LiveDataReader:
         print("Live data processing stopped")
 
     def add_data(self, data: np.ndarray):
+        # After an error nothing reads the buffer any more; storing more
+        # data would only grow it without bound.
+        if self.error is not None:
+            return
+
         if data.dtype != np.uint32:
             data = data.view(np.uint32)
 
@@ -123,12 +137,22 @@ class LiveDataReader:
 
             except CorruptDataError as e:
                 # the stream cannot be resynchronised, so stop processing
-                print(f"Corrupt data in stream, stopping live processing: {e}")
-                self.is_running = False
+                self._fail(f"Corrupt data in stream, stopping live processing: {e}")
                 break
             except Exception as e:
-                print(f"Error in processing loop: {e}")
+                self._fail(f"Error in live data processing: {e}")
                 break
+
+    def _fail(self, message: str):
+        """Stop accepting data and report the error to the error callbacks."""
+        print(message)
+        self.error = message
+        self.is_running = False
+        for callback in self.error_callbacks:
+            try:
+                callback(message)
+            except Exception as e:
+                print(f"Error in error callback: {e}")
 
 
 class LiveDataSourceInterface:

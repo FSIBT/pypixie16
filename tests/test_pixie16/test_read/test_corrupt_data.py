@@ -97,3 +97,26 @@ def test_live_data_reader_stops_on_corrupt_data(capsys):
         assert "Corrupt data in stream" in capsys.readouterr().out
     finally:
         live.stop_processing()
+
+
+def test_live_data_reader_reports_corrupt_data_and_drops_new_data():
+    """After corrupt data the reader reports it and stops buffering data."""
+    from pixie16.live.live_data_reader import LiveDataReader
+
+    live = LiveDataReader(initial_buffer_size=100)
+    errors = []
+    live.add_error_callback(errors.append)
+    live.add_data(header_words(0, 4))
+    live.start_processing()
+    live.processing_thread.join(timeout=5)
+
+    try:
+        assert len(errors) == 1
+        assert "Corrupt data in stream" in errors[0]
+        assert live.error == errors[0]
+
+        buffered = len(live.stream_reader)
+        live.add_data(np.zeros(10_000, dtype=np.uint32))
+        assert len(live.stream_reader) == buffered
+    finally:
+        live.stop_processing()
