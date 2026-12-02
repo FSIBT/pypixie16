@@ -6,7 +6,7 @@ import pixie16
 
 class Test_GatherEvents:
     @staticmethod
-    def test():
+    def test_gather_events():
         """Test GatherEvents task functionality without complex pipeline integration."""
         # Create GatherEvents task directly to test its core functionality
         gather_task = pixie16.pipeline.tasks.GatherEvents()
