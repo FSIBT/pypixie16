@@ -2,6 +2,7 @@ import inspect
 import unittest.mock as mock
 
 from . import cli
+from . import helper
 from . import pipeline
 from . import read
 from . import ui
@@ -16,6 +17,7 @@ tasks = pipeline.tasks
 
 __all__ = [
     "cli",
+    "helper",
     "pipeline",
     "read",
     "ui",
