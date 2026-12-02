@@ -650,3 +650,22 @@ def test_energy_filter_overlay_is_computed(scope):
     assert np.max(signal) > 0
     assert rise < np.argmax(signal) <= flat_end
     assert not hasattr(plotter, "verify_energy_calculation")
+
+
+def test_live_reader_error_stops_acquisition_and_is_shown(scope, qapp):
+    """Corrupt live data stops the run and shows the error in the status bar."""
+    import numpy as np
+
+    scope.start_acquisition()
+    assert scope.is_acquiring is True
+    reader = scope.live_reader
+
+    # A header with event length 0 cannot be decoded
+    corrupt = np.zeros(20, dtype=np.uint32)
+    corrupt[0] = 4 << 12
+    reader.add_data(corrupt)
+
+    assert wait_until(qapp, lambda: not scope.is_acquiring)
+    message = scope.statusBar().currentMessage()
+    assert "Acquisition stopped" in message
+    assert "Corrupt data" in message

@@ -127,6 +127,9 @@ class PixieScopeApp(QMainWindow):
     shutdown_requested = pyqtSignal()
     # Emitted (from any thread) with a message when an SDK call fails
     sdk_error = pyqtSignal(str)
+    # Emitted from LiveDataReader's worker thread (reader, message) when it
+    # stops processing because of an error
+    live_reader_error = pyqtSignal(object, str)
 
     def __init__(self, dummy_mode=False, physical_slot=2, channels=None):
         super().__init__()
@@ -209,6 +212,7 @@ class PixieScopeApp(QMainWindow):
         # Show SDK errors (the handler may be called from any thread; the
         # queued signal brings the message to the GUI thread)
         self.sdk_error.connect(self.show_sdk_error)
+        self.live_reader_error.connect(self.on_live_reader_error)
         self._sdk_error_handler = None
         self._register_sdk_error_handler()
 
@@ -251,6 +255,15 @@ class PixieScopeApp(QMainWindow):
         """Show a failed SDK call prominently in the status bar."""
         logger.error(f"SDK error: {message}")
         self.show_status_message(f"SDK error: {message}", error=True)
+
+    def on_live_reader_error(self, reader, message):
+        """Live data processing failed: stop the run and tell the user."""
+        logger.error(f"Live data processing stopped: {message}")
+        if reader is not self.live_reader:
+            return  # error from the reader of an earlier run
+        if self.is_acquiring:
+            self.stop_acquisition()
+        self.show_status_message(f"Acquisition stopped: {message}", error=True)
 
     def setup_signal_handlers(self):
         def signal_handler(signum, frame):
@@ -683,6 +696,12 @@ class PixieScopeApp(QMainWindow):
             self.live_event_bridge.start()
             self._reported_dropped_events = 0
             self.live_reader.add_event_callback(self.live_event_bridge.put)
+            # Also called in the worker thread: the queued signal brings the
+            # error to the GUI thread.
+            reader = self.live_reader
+            self.live_reader.add_error_callback(
+                lambda message: self.live_reader_error.emit(reader, message)
+            )
             print("✓ Event callback added")
 
             if self.dummy_mode:
