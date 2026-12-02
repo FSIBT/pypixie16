@@ -1,5 +1,6 @@
 """Small helper functions that are used in several places."""
 
+import math
 import re
 
 _UNITS = {"h": 3600, "m": 60, "s": 1}
@@ -38,6 +39,8 @@ def parse_runtime(time_string: str | int | float | None) -> int:
                     "300, 25s, 5m, 1.5h or 1h30m"
                 ) from None
             seconds = sum(float(value) * _UNITS[unit.lower()] for value, unit in parts)
+    if not math.isfinite(seconds):
+        raise ValueError(f"Duration {time_string!r} is not a finite number")
     if seconds < 0:
         raise ValueError(f"Duration {time_string!r} is negative")
     return round(seconds)

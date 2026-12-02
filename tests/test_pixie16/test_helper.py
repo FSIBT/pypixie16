@@ -27,7 +27,9 @@ def test_parse_runtime(text, seconds):
     assert parse_runtime(text) == seconds
 
 
-@pytest.mark.parametrize("text", ["abc", "1x", "1m foo", "m", "-5", "1h-5m"])
+@pytest.mark.parametrize(
+    "text", ["abc", "1x", "1m foo", "m", "-5", "1h-5m", "inf", "nan", float("inf")]
+)
 def test_parse_runtime_rejects(text):
     with pytest.raises(ValueError):
         parse_runtime(text)
