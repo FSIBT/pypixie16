@@ -113,9 +113,60 @@ class E2EEventSink(Task):
         )
 
 
+class E2EFailOnce(E2ECounting):
+    """Passes data on, but fails on the first item."""
+
+    def do_init(self):
+        super().do_init()
+        self.calls = 0
+
+    def do_work(self, value):
+        self.calls += 1
+        if self.calls == 1:
+            raise RuntimeError("failing once on purpose")
+        return value
+
+
+BURST = 300
+
+
+class E2EBurstSource(E2ECounting):
+    """Sends BURST items as fast as possible, then idles."""
+
+    def do_start(self):
+        self.sent = 0
+
+    def do_work(self, value):
+        if self.sent < BURST:
+            self.sent += 1
+            if self.sent == BURST:
+                self.report({"sent": self.sent})
+            return [self.sent]
+        time.sleep(0.01)
+
+
+class E2ESlowMiddle(E2ECounting):
+    def do_work(self, value):
+        time.sleep(0.005)
+        return value
+
+
+class E2ECountingSink(E2ECounting):
+    def do_init(self):
+        super().do_init()
+        self.count = 0
+
+    def do_work(self, value):
+        self.count += 1
+        self.report({"count": self.count})
+
+
 class E2EFailingStart(Task):
     def do_start(self):
         raise RuntimeError("do_start failed on purpose")
+
+    def do_stop(self):
+        self.report({"stopped": True})
 
     def do_work(self, value):
         self.report({"worked": True})
@@ -281,3 +332,45 @@ def test_dummy_data_through_the_event_chain(pipeline):
     assert report(pipeline, "E2EEventSink", "events") > 1000
     assert report(pipeline, "E2EEventSink", "channels") == [9, 10]
     assert report(pipeline, "E2EEventSink", "slots") == [2]
+
+
+def test_a_task_failing_once_does_not_prevent_finishing(pipeline):
+    """Applications wait for FINISHED, e.g. to start the next run."""
+    pipeline.connect(["E2ESource", "E2EFailOnce", "E2ESink"])
+    pipeline.start()
+
+    assert wait_until(pipeline, lambda: report(pipeline, "E2EFailOnce", "stops") == 1)
+    # heartbeats of the task that failed must not undo FINISHED
+    wait_until(pipeline, lambda: False, timeout=1.5)
+    assert pipeline.status == Status.FINISHED
+    assert report(pipeline, "E2EFailOnce", "status") == Status.FINISHED
+    # the first item was lost, the rest arrived
+    assert report(pipeline, "E2ESink", "received") == EXPECTED[1:]
+
+
+def test_quit_calls_do_stop_of_a_failed_task(pipeline):
+    tasks = ["E2EIdleSource", "E2EFailingStart"]
+    pipeline.connect(tasks)
+    pipeline.start()
+    assert wait_until(
+        pipeline,
+        lambda: report(pipeline, "E2EFailingStart", "status") == Status.PANICKING,
+    )
+    pipeline.quit(timeout=10)
+    assert report(pipeline, "E2EFailingStart", "stopped") is True
+
+
+def test_quit_delivers_the_backlog_of_a_slow_task(pipeline):
+    tasks = ["E2EBurstSource", "E2ESlowMiddle", "E2ECountingSink"]
+    pipeline.connect(tasks)
+    pipeline.start()
+    # the source is done quickly, the slow task still has a backlog
+    assert wait_until(
+        pipeline, lambda: report(pipeline, "E2EBurstSource", "sent") == BURST
+    )
+    assert report(pipeline, "E2ECountingSink", "count", 0) < BURST
+
+    pipeline.quit(timeout=30)
+
+    assert report(pipeline, "E2ECountingSink", "count") == BURST
+    assert pipeline.poll() is False  # closed pipeline: nothing to poll

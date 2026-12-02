@@ -49,6 +49,8 @@ MS_IDLE_POLL = 10
 MS_SEND_TIMEOUT_QUIT = 2000
 # how long sockets try to deliver outgoing messages when they are closed
 MS_LINGER = 1000
+# how long a quitting task keeps processing data from the previous task
+SECONDS_DRAIN_ON_QUIT = 20
 
 
 def has_data(data: typing.Any) -> bool:
@@ -326,8 +328,7 @@ class Task(multiprocessing.Process):
         # handle left over and open files, etc.
         self._call_hook(self.do_stop)
 
-        # always pass FINISHED on, so that the rest of the chain finishes;
-        # a task whose do_stop failed stays PANICKING
+        # always pass FINISHED on, so that the rest of the chain finishes
         self.send_finished()
         self.report({"status": self.status})
 
@@ -345,12 +346,11 @@ class Task(multiprocessing.Process):
         """
         Sends ``Message.FINISHED``.
 
-        A task that failed (PANICKING) keeps its status, but FINISHED is
-        still passed on, and the last task still reports that the pipeline
-        finished.
+        The task is FINISHED afterwards, also if it failed (PANICKING)
+        earlier: the error has been reported already, and the pipeline
+        has to be able to finish the run (applications wait for FINISHED).
         """
-        if self.status != Status.PANICKING:
-            self.status = Status.FINISHED
+        self.status = Status.FINISHED
 
         if not self._is_final:
             self._push(Message.FINISHED)
@@ -518,16 +518,30 @@ class Task(multiprocessing.Process):
 
     def quit(self):
         """
-        Quits the task: stops it if it is still running (``do_stop`` is not
-        called again for a task that already finished or stopped), calls
+        Quits the task: stops it if it is running or failed (``do_stop`` is
+        not called again for a task that already finished or stopped), calls
         ``do_quit`` and closes the sockets.
+
+        A task that is not the first one first processes the data that the
+        previous task sent before it quit, until its STOP or FINISHED
+        arrives (the pipeline quits the tasks in chain order).
         """
 
         # the next task may already be gone, so don't block on sends
         if self._socket_push:
             self._socket_push.setsockopt(zmq.SNDTIMEO, MS_SEND_TIMEOUT_QUIT)
 
-        if self.status == Status.RUNNING:
+        active = (Status.RUNNING, Status.PANICKING)
+        if self.status in active and not self._is_start and self._address_pull:
+            deadline = time.time() + SECONDS_DRAIN_ON_QUIT
+            while self.status in active and time.time() < deadline:
+                self.poll()
+                if self._queue:
+                    self.work()
+                else:
+                    self._poller.poll(MS_IDLE_POLL)
+
+        if self.status in active:
             self.stop()
 
         self._call_hook(self.do_quit)

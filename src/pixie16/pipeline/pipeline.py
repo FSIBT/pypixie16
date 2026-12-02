@@ -276,7 +276,8 @@ class Pipeline:
 
         Parameters:
             timeout: Seconds to wait for each task to exit before it is
-                terminated.
+                terminated (a quitting task processes the remaining data
+                from the previous task for up to 20 s).
         """
         if self._closed:
             return
@@ -340,8 +341,11 @@ class Pipeline:
 
     def poll(self) -> bool:
         """
-        Does listening. Returns True if a message was received, False otherwise.
+        Does listening. Returns True if a message was received, False otherwise
+        (also after the pipeline was closed by ``quit``).
         """
+        if self._closed:
+            return False
 
         try:
             name, msg = self.socket_router.recv_multipart(flags=zmq.NOBLOCK)
