@@ -161,6 +161,15 @@ class E2ECountingSink(E2ECounting):
         self.report({"count": self.count})
 
 
+class E2EBootFails(Task):
+    """A task that boots the modules in do_init, and booting fails."""
+
+    def do_init(self):
+        from pixie16.C_library_sdk import BootError
+
+        raise BootError("boot_module: cannot open firmware file /no/such/file")
+
+
 class E2EFailingStart(Task):
     def do_start(self):
         raise RuntimeError("do_start failed on purpose")
@@ -374,3 +383,24 @@ def test_quit_delivers_the_backlog_of_a_slow_task(pipeline):
 
     assert report(pipeline, "E2ECountingSink", "count") == BURST
     assert pipeline.poll() is False  # closed pipeline: nothing to poll
+
+
+def test_boot_error_in_a_task_reaches_handle_error():
+    """Applications (e.g. ROOTS-control) show such errors in handle_error."""
+    errors = []
+
+    class RecordingPipeline(Pipeline):
+        def handle_error(self, name, err):
+            errors.append((name, err.msg))
+            super().handle_error(name, err)
+
+    pipe = RecordingPipeline()
+    try:
+        pipe.connect(["E2EBootFails"])
+        assert wait_until(pipe, lambda: pipe.status == Status.PANICKING)
+        assert report(pipe, "E2EBootFails", "status") == Status.PANICKING
+        assert errors and errors[0][0] == "E2EBootFails"
+        assert "BootError" in errors[0][1]
+        assert "cannot open firmware file" in errors[0][1]
+    finally:
+        pipe.quit(timeout=10)
