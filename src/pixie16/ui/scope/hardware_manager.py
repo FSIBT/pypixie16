@@ -19,6 +19,108 @@ from importlib.resources import files
 
 logger = logging.getLogger(__name__)
 
+# Clock configuration of the 500 MHz, 14 bit Pixie-16 (Rev F) the scope is
+# built for; used when a settings file carries no module metadata.
+DEFAULT_MODULE_CONFIG = {"adc_msps": 500, "adc_clk_div": 5, "fpga_clk_mhz": 100}
+
+
+def _module_config(module_data: dict) -> dict:
+    """Clock configuration from the metadata of a settings-file module."""
+    config = dict(DEFAULT_MODULE_CONFIG)
+    metadata = module_data.get("metadata")
+    if isinstance(metadata, dict):
+        entries = metadata.get("config")
+        if isinstance(entries, list) and entries and isinstance(entries[0], dict):
+            for key in config:
+                if key in entries[0]:
+                    config[key] = entries[0][key]
+    return config
+
+
+def settings_to_channel_parameters(module_data: dict) -> list[dict[str, any]]:
+    """Convert one module of a settings file to the scope's parameters.
+
+    The settings file holds the raw DSP values (FPGA cycles, DAC counts,
+    filter amplitudes). The scope, like the XIA SDK's
+    read_single_channel_parameter, works in user units (µs, V, ADC
+    counts). The conversions are those of the XIA PixieSDK channel
+    parameter getters (sdk/src/pixie/pixie16/channel.cpp); OffsetDAC is
+    converted with pypixie16's calc_offset_voltage (as in
+    pixie16.read.Settings).
+
+    Returns a list with one parameter dictionary per channel.
+    """
+    import struct
+
+    from pixie16.read.settings.field_classes import calc_offset_voltage
+
+    ch_in = module_data["channel"]["input"]
+    mod_in = module_data.get("module", {}).get("input", {})
+
+    config = _module_config(module_data)
+    fpga_mhz = config["fpga_clk_mhz"]
+    ffr = 2 ** int(mod_in.get("FastFilterRange", 0))
+    sfr = 2 ** int(mod_in.get("SlowFilterRange", 0))
+
+    def values(name):
+        v = ch_in.get(name)
+        return v if isinstance(v, list) else None
+
+    def preamp_tau(v):
+        # stored as the bit pattern of an IEEE 754 float
+        if isinstance(v, int):
+            return struct.unpack("f", struct.pack("I", v))[0]
+        return float(v)
+
+    simple = {
+        # name in file: (scope name, conversion)
+        "FastLength": ("TRIGGER_RISETIME", lambda v: v * ffr / fpga_mhz),
+        "FastGap": ("TRIGGER_FLATTOP", lambda v: v * ffr / fpga_mhz),
+        "SlowLength": ("ENERGY_RISETIME", lambda v: v * sfr / fpga_mhz),
+        "SlowGap": ("ENERGY_FLATTOP", lambda v: v * sfr / fpga_mhz),
+        "TraceLength": (
+            "TRACE_LENGTH",
+            lambda v: v / (config["adc_msps"] * ffr),
+        ),
+        "OffsetDAC": ("VOFFSET", lambda v: calc_offset_voltage(int(v))),
+        "PreampTau": ("TAU", preamp_tau),
+        "BaselinePercent": ("BASELINE_PERCENT", int),
+        "BLcut": ("BLCUT", int),
+        "ChanTrigStretch": ("ChanTrigStretch", lambda v: v / fpga_mhz),
+        "ExternDelayLen": ("ExternDelayLen", lambda v: v / fpga_mhz),
+        "FastTrigBackLen": ("FastTrigBackLen", lambda v: v / fpga_mhz),
+        "MultiplicityMaskL": ("MultiplicityMaskL", int),
+        "MultiplicityMaskH": ("MultiplicityMaskH", int),
+        "ChanCSRa": ("CHANNEL_CSRA", int),
+    }
+
+    n_channels = max((len(v) for v in ch_in.values() if isinstance(v, list)), default=0)
+    channels = [{} for _ in range(n_channels)]
+
+    for file_name, (name, convert) in simple.items():
+        v = values(file_name)
+        if v is None:
+            continue
+        for ch, raw in enumerate(v):
+            channels[ch][name] = convert(raw)
+
+    fast_thresh = values("FastThresh")
+    fast_length = values("FastLength")
+    if fast_thresh is not None and fast_length is not None:
+        for ch, (thresh, length) in enumerate(zip(fast_thresh, fast_length)):
+            if length:
+                channels[ch]["TRIGGER_THRESHOLD"] = thresh / (
+                    length * config["adc_clk_div"]
+                )
+
+    paf_length = values("PAFlength")
+    trigger_delay = values("TriggerDelay")
+    if paf_length is not None and trigger_delay is not None:
+        for ch, (paf, delay) in enumerate(zip(paf_length, trigger_delay)):
+            channels[ch]["TRACE_DELAY"] = (paf - delay / ffr) / fpga_mhz * ffr
+
+    return channels
+
 
 @dataclass
 class HardwareState:
@@ -785,27 +887,7 @@ class DynamicPixieHardwareManager:
                 return False
 
             channel_inputs = module_data["channel"]["input"]
-
-            # Map from pixie parameter names to our internal names
-            param_mapping = {
-                "FastThresh": "TRIGGER_THRESHOLD",
-                "SlowLength": "ENERGY_RISETIME",
-                "SlowGap": "ENERGY_FLATTOP",
-                "FastLength": "TRIGGER_RISETIME",
-                "FastGap": "TRIGGER_FLATTOP",
-                "PreampTau": "TAU",
-                "TraceLength": "TRACE_LENGTH",
-                "TriggerDelay": "TRACE_DELAY",
-                "OffsetDAC": "VOFFSET",
-                "BaselinePercent": "BASELINE_PERCENT",
-                "ChanTrigStretch": "ChanTrigStretch",
-                "ExternDelayLen": "ExternDelayLen",
-                "FastTrigBackLen": "FastTrigBackLen",
-                "MultiplicityMaskL": "MultiplicityMaskL",
-                "MultiplicityMaskH": "MultiplicityMaskH",
-                "BLcut": "BLCUT",
-                "ChanCSRa": "CHANNEL_CSRA",
-            }
+            channel_params = settings_to_channel_parameters(module_data)
 
             # Initialize parameters for module 0
             if 0 not in self.state.current_parameters:
@@ -829,27 +911,8 @@ class DynamicPixieHardwareManager:
                             polarity_text
                         )
 
-            for channel in range(16):
-                # Load parameters from dictionary
-                for pixie_param, internal_param in param_mapping.items():
-                    if pixie_param in channel_inputs:
-                        param_values = channel_inputs[pixie_param]
-                        if (
-                            isinstance(param_values, list)
-                            and len(param_values) > channel
-                        ):
-                            value = param_values[channel]
-
-                            # Convert special float format for TAU
-                            if pixie_param == "PreampTau" and isinstance(value, int):
-                                # Convert IEEE 754 int representation to float
-                                import struct
-
-                                value = struct.unpack("f", struct.pack("I", value))[0]
-
-                            self.state.current_parameters[0][channel][
-                                internal_param
-                            ] = value
+            for channel, params in enumerate(channel_params[:16]):
+                self.state.current_parameters[0][channel].update(params)
 
             logger.info("Parameters loaded from dictionary successfully")
             return True

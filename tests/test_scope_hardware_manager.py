@@ -141,10 +141,11 @@ def test_apply_settings_file_writes_to_hardware(manager, monkeypatch):
 
     write.assert_called_once_with(DEFAULT_SETTINGS)
     assert refreshed == [(manager.module, ch) for ch in range(16)]
-    # FastThresh of channel 3 in default.json
-    data = json.loads(DEFAULT_SETTINGS.read_text())
-    expected = data[0]["channel"]["input"]["FastThresh"][3]
-    assert manager.get_parameter("TRIGGER_THRESHOLD", 0, 3) == expected
+    # FastThresh of channel 3 in default.json, converted like the XIA SDK
+    # does (500 MHz module: FastThresh / (FastLength * 5))
+    channel_input = json.loads(DEFAULT_SETTINGS.read_text())[0]["channel"]["input"]
+    expected = channel_input["FastThresh"][3] / (channel_input["FastLength"][3] * 5)
+    assert manager.get_parameter("TRIGGER_THRESHOLD", 0, 3) == pytest.approx(expected)
 
 
 def test_apply_settings_file_in_dummy_mode_only_updates_cache(manager):
@@ -175,3 +176,46 @@ def test_mode_settings_use_manager_module(manager):
 
     assert settings["channels"] == [(1, 0)]
     assert settings["TRIGGER_THRESHOLD"] == [42]
+
+
+SETTINGS_FILE = Path(__file__).parent / "files" / "json" / "settings_file.json"
+
+
+@pytest.mark.parametrize("channel", [0, 2])
+def test_settings_file_values_are_converted_to_user_units(manager, channel):
+    """Raw DSP values from a settings file become µs, V and ADC units."""
+    module = json.loads(SETTINGS_FILE.read_text())[0]
+    ch = {k: v[channel] for k, v in module["channel"]["input"].items()}
+    sfr = 2 ** module["module"]["input"]["SlowFilterRange"]
+    ffr = 2 ** module["module"]["input"]["FastFilterRange"]
+    # 500 MHz module: FPGA clock 100 MHz (10 ns), ADC 500 MHz (2 ns)
+    fpga_us = 0.01
+
+    manager.apply_settings_file(SETTINGS_FILE)
+    params = manager.get_all_parameters(0, channel)
+
+    assert params["TRIGGER_RISETIME"] == pytest.approx(ch["FastLength"] * ffr * fpga_us)
+    assert params["TRIGGER_FLATTOP"] == pytest.approx(ch["FastGap"] * ffr * fpga_us)
+    assert params["ENERGY_RISETIME"] == pytest.approx(ch["SlowLength"] * sfr * fpga_us)
+    assert params["ENERGY_FLATTOP"] == pytest.approx(ch["SlowGap"] * sfr * fpga_us)
+    assert params["TRACE_LENGTH"] == pytest.approx(ch["TraceLength"] * 0.002)
+    assert params["TRACE_DELAY"] == pytest.approx(
+        (ch["PAFlength"] - ch["TriggerDelay"]) * fpga_us
+    )
+    assert params["VOFFSET"] == pytest.approx(1.5 * (ch["OffsetDAC"] - 32768) / 32768)
+    assert -1.5 <= params["VOFFSET"] <= 1.5
+    assert params["TRIGGER_THRESHOLD"] == pytest.approx(
+        ch["FastThresh"] / (ch["FastLength"] * 5)
+    )
+    assert params["ChanTrigStretch"] == pytest.approx(ch["ChanTrigStretch"] * fpga_us)
+
+
+def test_default_channel_parameters_are_in_user_units(manager):
+    defaults = manager.default_channel_parameters(0)
+    # default.json: FastLength 10, SlowLength 25 (SlowFilterRange 1),
+    # TraceLength 5000, PAFlength 554, TriggerDelay 54, OffsetDAC 48416
+    assert defaults["TRIGGER_RISETIME"] == pytest.approx(0.1)
+    assert defaults["ENERGY_RISETIME"] == pytest.approx(0.5)
+    assert defaults["TRACE_LENGTH"] == pytest.approx(10.0)
+    assert defaults["TRACE_DELAY"] == pytest.approx(5.0)
+    assert defaults["VOFFSET"] == pytest.approx(1.5 * (48416 - 32768) / 32768)
