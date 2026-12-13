@@ -44,3 +44,23 @@ def test_list_and_dict_input_and_stop(tmp_path):
     assert sent[0].tolist() == [0, 1, 2, 3]
     assert sent[1].tolist() == [0, 1, 2]
     assert len(list(tmp_path.glob("*.bin"))) == 2
+
+
+def test_sizes_trigger_send_and_save(tmp_path):
+    # 4 bytes per word: send after more than 12 bytes, save after more than 20
+    task = make_task(binary_save_path=tmp_path, binary_size=12, binary_save_size=20)
+    words = np.arange(2, dtype=np.uint32)  # 8 bytes
+
+    assert task.do_work([words, words[:1]]) is None
+    assert task.get_size(task.data_queue) == 8
+    out = task.do_work([words, words[:1]])  # module 0 has 16 bytes
+    assert out[0].tolist() == [0, 1, 0, 1]
+    assert out[1].tolist() == [0, 0]
+    assert task.get_size(task.data_queue) == 0
+    assert task.get_size(task.data_disk) == 16
+    assert not list(tmp_path.glob("*.bin"))
+
+    task.do_work({0: words})  # 24 bytes waiting to be saved
+    assert len(list(tmp_path.glob("*.bin"))) == 2
+    assert task.get_size(task.data_disk) == 0
+    assert task.get_size({0: [words, words]}) == 16

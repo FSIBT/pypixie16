@@ -123,6 +123,9 @@ between processes instead of lists of `Event` objects, which makes
   the same; the energy filter and the three sums are about 25 times
   faster, `calculate_CFD` about 3 times. The scope's calculated-energy
   mode needs about 0.05 ms per trace instead of 0.75 ms
+- `GatherData` keeps a running count of the bytes it holds per module
+  instead of adding up the sizes of all buffered pieces for each new
+  piece
   instead of 0.6 s
 - A task that failed once no longer turns a finished pipeline back to
   PANICKING when its error or status report arrives after the last

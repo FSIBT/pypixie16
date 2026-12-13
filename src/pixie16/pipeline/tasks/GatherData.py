@@ -21,29 +21,37 @@ class GatherData(task.Task):
             v.tofile(str(file))
         self.file_counter += 1
 
+    @staticmethod
+    def _nbytes(element) -> int:
+        """Size of one piece of data in bytes (8 for scalars)."""
+        if hasattr(element, "nbytes"):
+            return element.nbytes
+        if np.isscalar(element):
+            return 8
+        try:
+            return len(element) * 8  # estimate
+        except TypeError:
+            return 8
+
     def get_size(self, data):
-        out = []
-        for data_list in data.values():
-            size = 0
-            for element in data_list:
-                # Handle different data types safely
-                if hasattr(element, "nbytes"):
-                    size += element.nbytes
-                elif np.isscalar(element):
-                    # For scalar values, estimate size
-                    size += 8  # Assume 8 bytes for a scalar
-                elif isinstance(element, int | float):
-                    size += 8  # 8 bytes for numeric types
-                else:
-                    # For other types, try to get size or use a default
-                    try:
-                        size += len(element) * 8  # Estimate
-                    except:
-                        size += 8  # Default fallback
-            out.append(size)
-        if out:
-            return max(out)
-        return 0
+        """Largest number of bytes buffered for one module in data."""
+        if data is self.data_queue:
+            sizes = self.queue_bytes
+        elif data is self.data_disk:
+            sizes = self.disk_bytes
+        else:
+            sizes = {k: sum(map(self._nbytes, v)) for k, v in data.items()}
+        return max(sizes.values(), default=0)
+
+    def _reset_queue(self):
+        self.data_queue = defaultdict(list)
+        # bytes in data_queue per module, so that the size does not have
+        # to be summed over all pieces for each new piece
+        self.queue_bytes = defaultdict(int)
+
+    def _reset_disk(self):
+        self.data_disk = defaultdict(list)
+        self.disk_bytes = defaultdict(int)
 
     def do_init(self):
         """
@@ -57,8 +65,8 @@ class GatherData(task.Task):
         self.file_counter = 0
 
         # Initialize data structures here instead of in do_configure
-        self.data_queue = defaultdict(list)
-        self.data_disk = defaultdict(list)
+        self._reset_queue()
+        self._reset_disk()
 
         self.config = {
             "binary_save_size": 50e6,  # file size
@@ -94,10 +102,8 @@ class GatherData(task.Task):
 
         # Only reset data structures if explicitly requested
         if config.get("reset_data_structures", False):
-            from collections import defaultdict
-
-            self.data_queue = defaultdict(list)
-            self.data_disk = defaultdict(list)
+            self._reset_queue()
+            self._reset_disk()
 
     def do_work(self, value):
         """
@@ -113,8 +119,11 @@ class GatherData(task.Task):
         # a dict {module: array}
         items = value.items() if isinstance(value, dict) else enumerate(value)
         for i, data in items:
+            size = self._nbytes(data)
             self.data_queue[i].append(data)
+            self.queue_bytes[i] += size
             self.data_disk[i].append(data)
+            self.disk_bytes[i] += size
 
         # handle data for saving
         data_size = self.get_size(self.data_disk)
@@ -126,7 +135,7 @@ class GatherData(task.Task):
                 }
                 if self.config["binary_save_data"]:
                     self.save_data(out)
-                self.data_disk = defaultdict(list)
+                self._reset_disk()
 
         # handle data for queue
         data_size = self.get_size(self.data_queue)
@@ -136,7 +145,7 @@ class GatherData(task.Task):
         self.send_report({"data_size": data_size, "data_save_size": data_save_size})
         if data_size > self.config.get("binary_size"):
             out = {k: self.safe_concatenate(v) for k, v in self.data_queue.items() if v}
-            self.data_queue = defaultdict(list)
+            self._reset_queue()
             return out
 
     def do_stop(self):
@@ -156,8 +165,8 @@ class GatherData(task.Task):
         if out_disk:
             if self.config["binary_save_data"]:
                 self.save_data(out_disk)
-        self.data_queue = defaultdict(list)
-        self.data_disk = defaultdict(list)
+        self._reset_queue()
+        self._reset_disk()
         self.send_report({"data_size": 0, "data_save_size": 0})
 
     def safe_concatenate(self, arrays):  # Add 'self' parameter
