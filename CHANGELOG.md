@@ -94,6 +94,8 @@ between processes instead of lists of `Event` objects, which makes
 - The documentation dependencies are a `docs` dependency group (install
   with `uv sync --group docs`, needs Python 3.13 or newer) instead of
   the `docs` extra
+- A task that has to wait for a busy next task first sends its pending
+  report, so the pipeline shows how far it got
 
 ## [4.0.0] - 2026-12-01
 

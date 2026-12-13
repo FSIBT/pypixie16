@@ -384,11 +384,20 @@ class Task(multiprocessing.Process):
     def _push(self, msg: typing.Any) -> None:
         """Send a message to the next task.
 
-        While quitting, the next task may already be gone; the send then
-        times out and the message is dropped instead of blocking forever.
+        If the next task is busy (its queue is full), the pending report
+        is flushed before waiting, so the pipeline sees how far this task
+        got. While quitting, the next task may already be gone; the send
+        then times out and the message is dropped instead of blocking
+        forever.
         """
+        frame = pickle.dumps(msg, protocol=pickle.HIGHEST_PROTOCOL)
         try:
-            self._socket_push.send_pyobj(msg)
+            self._socket_push.send(frame, flags=zmq.NOBLOCK)
+            return
+        except zmq.Again:
+            self.flush_report()
+        try:
+            self._socket_push.send(frame)
         except zmq.Again:
             print(
                 f"{self.name}: next task did not accept {msg!r:.40}, dropped it",
