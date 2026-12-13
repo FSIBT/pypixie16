@@ -1,13 +1,15 @@
 from PyQt6.QtCore import QAbstractTableModel, Qt
 from PyQt6.QtWidgets import QCommonStyle, QStyle
 
-import pixie16
+import pandas as pd
 
 
 class BinaryDataModel(QAbstractTableModel):
     """Map list mode data to single values that are shown in a row/colum in the UI.
 
-    Data is stored in a list of pypixie.read.Events.
+    Data is stored in a DataFrame from pixie16.read.read_list_mode_data.
+    The columns depend on the data (for example, there is no trace column
+    if no event has a trace).
 
     This class is needed to map entries from the already parsed binary
     data to cells in a QT table.
@@ -20,7 +22,7 @@ class BinaryDataModel(QAbstractTableModel):
     def __init__(self, data):
         super().__init__()
         self._data = data
-        self.header = pixie16.read.Event.__struct_fields__
+        self.header = list(data.columns)
 
         # use some iconds for certain boolean data we also use these
         # to indicate if trace data exist, sine we don't want to
@@ -49,7 +51,8 @@ class BinaryDataModel(QAbstractTableModel):
         column = index.column()
         row = index.row()
 
-        value = getattr(self._data[row], self.header[column])
+        value = self._data.iat[row, column]
+        missing = value is None or value is pd.NA
 
         if role == Qt.ItemDataRole.DisplayRole:
             if self.header[column] in [
@@ -59,10 +62,10 @@ class BinaryDataModel(QAbstractTableModel):
                 "trace_flag",
             ]:
                 return None
-            return str(value)
+            return "" if missing else str(value)
         if role == Qt.ItemDataRole.DecorationRole:
             if self.header[index.column()] == "trace":
-                return self.icon_return(len(value))
+                return self.icon_return(not missing and len(value))
             if self.header[index.column()] in ["CFD_error", "pileup", "trace_flag"]:
                 return self.icon_return(not value)
 

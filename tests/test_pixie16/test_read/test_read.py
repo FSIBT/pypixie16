@@ -47,15 +47,34 @@ def split_list_mode_binary_files_out_of_order():
 
 @pytest.fixture(scope="module")
 def list_mode_data_events():
+    """Reference events written by the old reader (int64 columns, no nulls)."""
     path = Path(__file__).parent.parent.parent / "files" / "parquet"
-    events_file = path / "pixie16-events.parquet"
-    data = pd.read_parquet(events_file)
-    # fix some data types
-    for column in ["pileup", "trace_flag"]:
-        data[column] = data[column].astype(bool)
+    return pd.read_parquet(path / "pixie16-events.parquet")
+
+
+def assert_matches_reference(read_events, reference):
+    """Compare the columns both frames share, in the reader's dtypes.
+
+    The data has header length 4, so the reader leaves out the energy-sum
+    columns that the old reader filled with zeros, and the trace column.
+    """
+    columns = [c for c in read_events.columns if c in reference.columns]
+    assert columns == [
+        "channel",
+        "crate",
+        "slot",
+        "timestamp",
+        "CFD_fraction",
+        "energy",
+        "CFD_error",
+        "pileup",
+        "trace_flag",
+    ]
+    expected = reference[columns].astype(read_events.dtypes[columns].to_dict())
+    assert_frame_equal(read_events[columns], expected)
     for column in ["Esum_trailing", "Esum_leading", "Esum_gap", "baseline"]:
-        data[column] = data[column].replace([0], -1)
-    return data
+        assert (reference[column] == 0).all()
+    assert all(len(t) == 0 for t in reference["trace"])
 
 
 @pytest.fixture(scope="module")
@@ -74,58 +93,31 @@ class TestReadListModeData:
         self, full_list_mode_binary_file, list_mode_data_events
     ):
         read_events = pixie16.read.read_list_mode_data([full_list_mode_binary_file])
-
-        # drop QDC columns and others
-        to_drop = list(set(read_events.columns) - set(list_mode_data_events.columns))
-        read_events = read_events.drop(to_drop, axis=1)
-
-        assert_frame_equal(read_events, list_mode_data_events)
+        assert_matches_reference(read_events, list_mode_data_events)
 
     def test_read_split_binary_file(
         self, split_list_mode_binary_files, list_mode_data_events
     ):
         read_events = pixie16.read.read_list_mode_data(split_list_mode_binary_files)
-
-        # drop QDC columns and others
-        to_drop = list(set(read_events.columns) - set(list_mode_data_events.columns))
-
-        read_events = read_events.drop(to_drop, axis=1)
-
         assert len(read_events) > 0
-        assert_frame_equal(read_events, list_mode_data_events)
+        assert_matches_reference(read_events, list_mode_data_events)
 
     def test_read_split_binary_file_out_of_order(
-        self, split_list_mode_binary_files_out_of_order, list_mode_data_events
+        self, split_list_mode_binary_files_out_of_order
     ):
-        with pytest.raises(KeyError):
-            read_events = pixie16.read.read_list_mode_data(
-                split_list_mode_binary_files_out_of_order
-            )
+        with pytest.raises(KeyError) as excinfo:
+            pixie16.read.read_list_mode_data(split_list_mode_binary_files_out_of_order)
+        message = str(excinfo.value)
+        assert "not in the same order" in message
+        assert "pixie16_binary_data-02.bin" in message
 
-    @pytest.mark.parametrize(
-        "func",
-        [
-            pixie16.read.read_list_mode_data,
-            pixie16.read.read_list_mode_data_as_events,
-        ],
-    )
-    def test_out_of_order_prints_hint(
-        self, func, split_list_mode_binary_files_out_of_order, capsys
-    ):
-        with pytest.raises(KeyError):
-            func(split_list_mode_binary_files_out_of_order)
-        assert "not in the same order" in capsys.readouterr().out
-
-    @pytest.mark.parametrize(
-        "func",
-        [
-            pixie16.read.read_list_mode_data,
-            pixie16.read.read_list_mode_data_as_events,
-        ],
-    )
-    def test_buffer_size_is_deprecated(self, func, full_list_mode_binary_file):
-        with pytest.deprecated_call():
-            func(full_list_mode_binary_file, buffer_size=1000)
+    def test_max_events(self, full_list_mode_binary_file):
+        full = pixie16.read.read_list_mode_data(full_list_mode_binary_file)
+        first = pixie16.read.read_list_mode_data(
+            full_list_mode_binary_file, max_events=10
+        )
+        assert len(first) == 10
+        assert_frame_equal(first, full.iloc[:10])
 
     def test_read_split_with_energy_sums_and_traces(
         self,
@@ -152,25 +144,6 @@ class TestReadListModeData:
 
 class TestAPICoverage:
     """Smoke tests for functions that previously had no test coverage."""
-
-    def test_read_list_mode_data_as_events_returns_event_objects(
-        self, full_list_mode_binary_file
-    ):
-        events = pixie16.read.read_list_mode_data_as_events(
-            [full_list_mode_binary_file]
-        )
-        assert len(events) > 0
-        e = events[0]
-        assert hasattr(e, "channel")
-        assert hasattr(e, "energy")
-        assert hasattr(e, "timestamp")
-
-    def test_read_list_mode_data_as_events_max_size(self, full_list_mode_binary_file):
-        max_size = 10
-        events = pixie16.read.read_list_mode_data_as_events(
-            [full_list_mode_binary_file], max_size=max_size
-        )
-        assert len(events) == max_size
 
     def test_timestamps_and_sizes_from_files_generator(
         self, full_list_mode_binary_file
@@ -201,34 +174,6 @@ class TestAPICoverage:
         )
         assert n_pairs == n_events_df
 
-    def test_sort_events_by_channel_groups_correctly(self, full_list_mode_binary_file):
-        events = pixie16.read.read_list_mode_data_as_events(
-            [full_list_mode_binary_file]
-        )
-        by_channel = pixie16.read.sort_events_by_channel(events)
-
-        # Every key is a channel number; every event in a bucket has that channel
-        for ch, ch_events in by_channel.items():
-            assert all(e.channel == ch for e in ch_events)
-
-        # Total event count is preserved
-        total = sum(len(v) for v in by_channel.values())
-        assert total == len(events)
-
-    def test_sort_events_by_channel_with_channel_list(self, full_list_mode_binary_file):
-        events = pixie16.read.read_list_mode_data_as_events(
-            [full_list_mode_binary_file]
-        )
-        # Keep only the first channel present in the data
-        all_channels = sorted({e.channel for e in events})
-        keep = all_channels[:1]
-
-        by_channel = pixie16.read.sort_events_by_channel(events, channel_list=keep)
-        assert len(all_channels) > 1
-        assert set(by_channel.keys()) == set(keep)
-        for ch in keep:
-            assert len(by_channel[ch]) == sum(1 for e in events if e.channel == ch)
-
 
 class TestEmptyFiles:
     @pytest.fixture
@@ -249,5 +194,4 @@ class TestEmptyFiles:
 
     def test_only_empty_files(self, empty_file):
         assert len(pixie16.read.read_list_mode_data([empty_file, empty_file])) == 0
-        assert pixie16.read.read_list_mode_data_as_events(empty_file) == []
         assert pixie16.read.data_rate_from_file(empty_file) == {}

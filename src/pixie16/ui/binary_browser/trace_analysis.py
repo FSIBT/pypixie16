@@ -157,13 +157,18 @@ class FastTrigger(QWidget):
 
         """
 
-        events = [
-            d for d in self.main.data if d.channel == channel and len(d.trace) > 0
-        ]
-        if not len(events):
+        data = self.main.data
+        rows = []
+        if "trace" in data.columns:
+            selected = (data["channel"] == channel) & data["trace"].notna()
+            rows = data.index[selected.to_numpy(dtype=bool)]
+        if not len(rows):
             print(f"[yellow]INFO[/] no events for channel {channel} that have traces")
             return
-        events.sort(key=lambda x: x.energy)
+        # sorted by energy (stable, so equal energies stay in time order)
+        energy = data["energy"].to_numpy()[rows]
+        rows = np.asarray(rows)[np.argsort(energy, kind="stable")]
+        events = [self.main.trace(row) for row in rows]
 
         # pick N events equally spaced in energy sorted event list
         N = np.linspace(0, 1, self.N) * (len(events) - 1)
@@ -172,8 +177,8 @@ class FastTrigger(QWidget):
         self.trace_plot.axes.clear()
         # traces can have different lengths; crop them to a common
         # length that is a multiple of 5 (one FPGA cycle)
-        length = min(len(events[n].trace) for n in N) // 5 * 5
-        self.raw_data = np.array([events[n].trace[:length] for n in N])
+        length = min(len(events[n]) for n in N) // 5 * 5
+        self.raw_data = np.array([events[n][:length] for n in N])
         self.data_FPGA = convert_trace_to_FPGA(self.raw_data)
         for i, ft in enumerate(self.data_FPGA):
             self.trace_plot.axes.plot(ft, color=self.colors[i], drawstyle="steps-mid")

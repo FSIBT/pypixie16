@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from pixie16.read.list_mode.list_mode_data_reader import (
+from pixie16.read import (
     CorruptDataError,
     FileReader,
     ListModeDataReader,
@@ -67,14 +67,15 @@ def test_corrupt_event_after_valid_event(tmp_path, make_event_words):
         reader.pop()
 
 
-def test_corrupt_data_error_is_key_and_value_error(tmp_path, capsys):
-    """read_list_mode_data keeps raising a KeyError (with the hint)."""
+def test_corrupt_data_error_is_key_and_value_error(tmp_path):
+    """read_list_mode_data keeps raising a KeyError, with the hint in it."""
     filename = tmp_path / "corrupt.bin"
     header_words(0, 4).tofile(filename)
     with pytest.raises(KeyError) as excinfo:
         read_list_mode_data(filename)
     assert isinstance(excinfo.value, ValueError)
-    assert "not in the same order" in capsys.readouterr().out
+    assert "not in the same order" in str(excinfo.value)
+    assert excinfo.value.offset == 0
     # readable message, not the repr() that KeyError would show
     assert str(excinfo.value).startswith("Corrupt event header")
 

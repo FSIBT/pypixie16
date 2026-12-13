@@ -39,8 +39,13 @@ __all__ = [
     "PartialEventWarning",
     "StreamDecoder",
     "decode",
+    "data_rate_from_file",
+    "data_rate_per_channel_from_file",
     "decode_files",
+    "read_list_mode_data",
     "take_traces",
+    "timestamps_and_sizes_from_files_generator",
+    "timestamps_sizes_and_channel_from_files_generator",
     "traces",
 ]
 

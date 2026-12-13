@@ -161,3 +161,20 @@ def test_traces_with_different_lengths(browser, tmp_path):
     raw = browser.fasttrigger.raw_data
     assert raw.ndim == 2
     assert raw.shape == (4, 180)
+
+
+def test_table_columns_follow_the_data(browser):
+    from PyQt6.QtCore import Qt
+
+    browser.open_file(SINGLE_CHANNEL)
+    model = browser.model
+    assert model.header == list(browser.data.columns)
+    assert "trace" in model.header and "Esum_trailing" in model.header
+    for column in range(model.columnCount(None)):
+        index = model.index(0, column)
+        model.data(index, Qt.ItemDataRole.DisplayRole)
+        model.data(index, Qt.ItemDataRole.DecorationRole)
+
+    browser.open_file(TWO_CHANNELS)
+    assert "trace" not in browser.model.header
+    assert "Esum_trailing" not in browser.model.header

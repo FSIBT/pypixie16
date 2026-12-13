@@ -3,6 +3,7 @@ from pathlib import Path
 
 from fast_histogram import histogram1d
 import numpy as np
+import pandas as pd
 from PyQt6.QtGui import QIcon, QAction
 from PyQt6.QtWidgets import (
     QFileDialog,
@@ -31,7 +32,7 @@ class BinaryApp(BaseApp):
         self.filename = None
         self.channels = []
         self.selected_channels = []
-        self.data = []
+        self.data = None  # DataFrame from pixie16.read.read_list_mode_data
         self.model = None
 
         FileButton = QAction(QIcon.fromTheme("document-open"), "Open", self)
@@ -93,15 +94,16 @@ class BinaryApp(BaseApp):
 
         self.filename = Path(self.filename)
         with busy_cursor(self.app):
-            self.data = list(
-                pixie16.read.read_list_mode_data_as_events([self.filename])
+            # a browser should show any file, even one with mixed settings
+            self.data = pixie16.read.read_list_mode_data(
+                self.filename, check_consistency=False
             )
             self.parse_data()
             self.set_data_model()
             self.update_gui()
 
         # count events per channel
-        tmp = Counter([x.channel for x in self.data])
+        tmp = Counter(self.data["channel"].tolist())
         summary = "  ".join(f"{k}:{v}" for k, v in sorted(tmp.items()))
         gamma_sum = 0
         for ch, cnt in sorted(tmp.items()):
@@ -115,8 +117,19 @@ class BinaryApp(BaseApp):
             )
 
     def parse_data(self):
-        self.channels = sorted({x.channel for x in self.data})
-        self.data = sorted(self.data, key=lambda x: x.timestamp)
+        self.channels = sorted(set(self.data["channel"].tolist()))
+        self.data = self.data.sort_values("timestamp", kind="stable").reset_index(
+            drop=True
+        )
+
+    def trace(self, row: int) -> np.ndarray | None:
+        """The trace of an event (a row of self.data), None if it has none."""
+        if "trace" not in self.data.columns:
+            return None
+        value = self.data["trace"].iat[row]
+        if value is None or value is pd.NA:
+            return None
+        return np.asarray(value)
 
     def set_data_model(self):
         self.model = BinaryDataModel(self.data)
@@ -133,7 +146,7 @@ class BinaryApp(BaseApp):
         self.channel_select.add_channels()
 
     def tab_change(self, i):
-        if not self.data:
+        if self.data is None or self.data.empty:
             return
         if not self.model:
             return
@@ -143,8 +156,9 @@ class BinaryApp(BaseApp):
             self.traces.fig.clear()
             self.traces.canvas.draw()
             # get list of channels in selections
+            channels = self.data["channel"].to_numpy()
             selected_channels = [
-                self.data[index.row()].channel
+                int(channels[index.row()])
                 for index in sorted(indexes)
                 if not self.dataview.isRowHidden(index.row())
             ]
@@ -164,9 +178,11 @@ class BinaryApp(BaseApp):
                 row = index.row()
                 if self.dataview.isRowHidden(row):
                     continue
-                channel = self.data[row].channel
+                channel = int(channels[row])
                 trigger_pos = selected_channels.index(channel)
-                self.traces.axes[trigger_pos].plot(self.data[row].trace)
+                trace = self.trace(row)
+                if trace is not None:
+                    self.traces.axes[trigger_pos].plot(trace)
             for i, channel in enumerate(selected_channels):
                 self.traces.axes[i].set_title(f"channel {channel}")
             self.traces.fig.tight_layout()
@@ -182,8 +198,10 @@ class BinaryApp(BaseApp):
                 energies = defaultdict(list)
                 bins = 512
                 rebin_factor = 32 * 1024 / 512
-                for d in self.data:
-                    energies[d.channel].append(d.energy / rebin_factor)
+                for c, e in zip(
+                    self.data["channel"].tolist(), self.data["energy"].tolist()
+                ):
+                    energies[c].append(e / rebin_factor)
                 X = np.linspace(0, bins - 1, bins)
                 for i, [c, ax] in enumerate(zip(self.channels, self.mca.axes)):
                     tmp = histogram1d(energies[c], bins=bins, range=[0, bins - 1])
@@ -211,8 +229,10 @@ class BinaryApp(BaseApp):
         self.update_channel_selection()
 
     def update_channel_selection(self):
-        for i, d in enumerate(self.data):
-            if d.channel in self.selected_channels:
+        if self.data is None:
+            return
+        for i, channel in enumerate(self.data["channel"].tolist()):
+            if channel in self.selected_channels:
                 self.dataview.showRow(i)
             else:
                 self.dataview.hideRow(i)

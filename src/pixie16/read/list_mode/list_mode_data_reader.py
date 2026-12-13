@@ -11,19 +11,13 @@ pre-allocated, to make data access fast.
 
 """
 
-from collections import defaultdict
 from collections.abc import Iterable
-from itertools import islice
 from pathlib import Path
-from typing import Union
 
 import numpy as np
-import pandas as pd
 import struct
-import warnings
 
 import msgspec
-import math
 
 from .errors import CorruptDataError
 
@@ -548,94 +542,6 @@ def events_from_files_generator(files):
         return
 
 
-def timestamps_sizes_and_channel_from_files_generator(files):
-    """Yields (channel, timestamp, event_length_words) for each event in binary files."""
-    try:
-        with FileReader(files) as r:
-            while not r.done:
-                header_data = r.read(4)
-                event_header = unpack_header(header_data)
-                check_header(event_header)
-
-                header_length = event_header["Header Length"]
-                extra_header_length = header_length - 4
-                event_length = event_header["Event Length"]
-
-                if extra_header_length > 0:
-                    r.read(extra_header_length, 4)
-
-                trace_length = event_length - header_length
-                if trace_length:
-                    r.read(trace_length, header_length)
-
-                channel = event_header["channel"]
-                timestamp = (
-                    event_header["EVTTIME_LO"] + event_header["EVTTIME_HI"] * 2**32
-                ) * 10
-                yield channel, timestamp, event_length
-    except (EmptyError, LeftoverBytesError):
-        return
-
-
-def timestamps_and_sizes_from_files_generator(files):
-    """Yields (timestamp, event_length_words) for each event in binary files."""
-    for (
-        _channel,
-        timestamp,
-        event_length,
-    ) in timestamps_sizes_and_channel_from_files_generator(files):
-        yield timestamp, event_length
-
-
-def data_rate_from_file(files):
-    """
-    Calculate the data rate in MiB/s (1 MiB = 1024 * 1024 bytes) from a list of binary files.
-    Returns a dictionary with the data rate for each second in the data set
-    (an empty dictionary if there are no events).
-    """
-    files = to_tuple(files)
-    timestamps = []
-    bits = []
-
-    for timestamp, word in timestamps_and_sizes_from_files_generator(files):
-        timestamps.append(timestamp)
-        bits.append(word * 32)  # word size is 32 bits
-
-    if not timestamps:
-        return {}
-
-    data = {}
-    for t, b in zip(timestamps, bits):
-        sec = math.floor(t * 1e-9)
-        if sec not in data:
-            data[sec] = 0
-        data[sec] += b
-
-    # Convert to MiB/s
-    data_rate = {sec: b / (8 * 1024 * 1024) for sec, b in data.items()}
-    return data_rate
-
-
-def data_rate_per_channel_from_file(files):
-    """
-    Calculate the data rate in MiB/s (1 MiB = 1024 * 1024 bytes) per channel from a list of binary files.
-    Returns a nested dictionary {channel: {second: MiB/s}}.
-    """
-    files = to_tuple(files)
-    data = defaultdict(lambda: defaultdict(int))
-
-    for channel, timestamp, word in timestamps_sizes_and_channel_from_files_generator(
-        files
-    ):
-        sec = math.floor(timestamp * 1e-9)
-        data[channel][sec] += word * 32  # word size is 32 bits
-
-    return {
-        channel: {sec: bits / (8 * 1024 * 1024) for sec, bits in per_sec.items()}
-        for channel, per_sec in data.items()
-    }
-
-
 def to_tuple(obj):
     if isinstance(obj, str | Path):
         obj = [obj]
@@ -645,87 +551,3 @@ def to_tuple(obj):
         except TypeError:
             obj = obj
     return obj
-
-
-_OUT_OF_ORDER_HINT = (
-    "A possible reason for this error is that the files are not in the same "
-    "order as received from the pixie."
-)
-
-
-def _warn_unused_buffer_size(buffer_size):
-    if buffer_size is not None:
-        warnings.warn(
-            "The buffer_size argument has no effect and will be removed in a "
-            "future version.",
-            DeprecationWarning,
-            stacklevel=3,
-        )
-
-
-def read_list_mode_data(files, buffer_size=None):
-    """Loads a list of binary files into a pandas DataFrame.
-
-    Note: the binary files need to be ordered correctly, in case an
-    event is distributed across two files.
-
-    `buffer_size` is deprecated and ignored: the files are memory mapped.
-
-    """
-    _warn_unused_buffer_size(buffer_size)
-    files = to_tuple(files)
-    try:
-        # the generator is lazy, so errors only happen while the
-        # DataFrame is being built
-        events = (e.to_list() for e in events_from_files_generator(files))
-        return pd.DataFrame.from_records(events, columns=Event.__struct_fields__)
-    except KeyError:
-        print(_OUT_OF_ORDER_HINT)
-        raise
-
-
-def read_list_mode_data_as_events(files, buffer_size=None, max_size=None):
-    """Returns a list of at most max_size events from files.
-
-    Note: the binary files need to be ordered correctly, in case an
-    event is distributed across two files.
-
-    `buffer_size` is deprecated and ignored: the files are memory mapped.
-
-    """
-    _warn_unused_buffer_size(buffer_size)
-    files = to_tuple(files)
-    try:
-        gen = events_from_files_generator(files)
-        out = list(islice(gen, max_size))
-    except KeyError:
-        print(_OUT_OF_ORDER_HINT)
-        raise
-    return out
-
-
-def sort_events_by_channel(events, channel_list=None):
-    """Sort events by channel.
-
-    Takes the output of `read_list_mode_data_as_events` and sorts them
-    into a dictionary that has the channel number as key and as value
-    a list of events (still including the channel number).
-
-    Parameters
-    ----------
-    events
-        List of events as returned by `read_list_mode_data_as_events`
-    channel_list
-        Optional list of channels to include. This can help to reduce
-        the amount of data.
-
-    """
-
-    out = defaultdict(list)
-
-    for e in events:
-        ch = e.channel
-        if channel_list is None or ch in channel_list:
-            out[ch].append(e)
-
-    return out

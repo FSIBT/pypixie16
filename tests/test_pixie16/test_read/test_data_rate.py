@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from pixie16.read.list_mode.list_mode_data_reader import (
+from pixie16.read import (
     data_rate_from_file,
     data_rate_per_channel_from_file,
 )

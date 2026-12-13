@@ -2,7 +2,7 @@ from unittest import mock
 
 import pixie16
 from pixie16.read.list_mode.list_mode_data_reader import (
-    read_list_mode_data_as_events,
+    events_from_files_generator,
 )
 
 FILE = "tests/files/bin/pixie16_binary_data-00.bin"
@@ -16,7 +16,7 @@ def test_works_without_configuration():
     task.sort_size = 100
     task.N_to_sort = 80
 
-    events = read_list_mode_data_as_events([FILE])
+    events = list(events_from_files_generator([FILE]))
     task.do_work(events)
     task.do_stop()
 

@@ -2,7 +2,7 @@ import numpy as np
 
 import pixie16
 from pixie16.read.list_mode.list_mode_data_reader import (
-    read_list_mode_data_as_events,
+    events_from_files_generator,
 )
 
 FILE = "tests/files/bin/pixie16_binary_data-00.bin"
@@ -20,7 +20,9 @@ def convert(chunks):
 
 def test_list_and_dict_input_split_into_chunks():
     data = np.fromfile(FILE, dtype="<u4")
-    expected = [(e.channel, e.timestamp) for e in read_list_mode_data_as_events([FILE])]
+    expected = [
+        (e.channel, e.timestamp) for e in list(events_from_files_generator([FILE]))
+    ]
     pieces = np.array_split(data, 7)  # splits events between chunks
 
     from_list = convert([[p] for p in pieces])
