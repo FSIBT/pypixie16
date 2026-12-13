@@ -686,7 +686,9 @@ class Task(multiprocessing.Process):
         except Exception as err:
             self.panic(Error(traceback.format_exc()))
 
-        time.sleep(SECONDS_WAIT)
+        # wait for the next message, but not longer than SECONDS_WAIT:
+        # control messages (connect, configure, quit) are handled at once
+        self._poller.poll(1000 * SECONDS_WAIT)
 
     def work(self) -> None:
         """
