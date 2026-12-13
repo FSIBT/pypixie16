@@ -139,13 +139,6 @@ def test_read_list_mode_data_benchmark(benchmark, benchmark_file):
     assert len(result) > 0
 
 
-def test_events_generator_benchmark(benchmark, benchmark_file):
-    result = benchmark(
-        lambda: list(pixie16.read.events_from_files_generator([benchmark_file]))
-    )
-    assert len(result) > 0
-
-
 @pytest.mark.usefixtures("backend")
 def test_load_files_and_sort_benchmark(benchmark, header_only_words, tmp_path):
     """LoadFiles then SortEvents, in one process (no pipeline overhead)."""

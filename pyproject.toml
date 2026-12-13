@@ -25,7 +25,6 @@ dependencies = [
     "fast-histogram",
     "lmfit",
     "matplotlib",
-    "msgspec",
     "numpy",
     "pandas",
     "pint",

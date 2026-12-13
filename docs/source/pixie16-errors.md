@@ -78,8 +78,7 @@ and the functions that use it, e.g. `init_and_boot`, raise
 
 ## Corrupt list-mode data: `CorruptDataError`
 
-The list-mode readers raise
-`pixie16.read.list_mode.list_mode_data_reader.CorruptDataError` if an
+The list-mode readers raise `pixie16.read.CorruptDataError` if an
 event header contains impossible values, e.g. because the file is
 damaged or files were given in the wrong order. It is a subclass of
 `KeyError` and `ValueError`.

@@ -109,10 +109,35 @@ otherwise.
 Set the environment variable `PIXIE16_PURE_PYTHON=1` before importing
 pixie16 to use the numpy backend even if the extension is available.
 
-## Other readers
+## Pipeline
 
-`events_from_files_generator`, `ListModeDataReader`, `StreamReader` and
-`FileReader` still return one `Event` object per event; they will be
-replaced by the columnar decoder in a later version.
+The pipeline tasks in `pixie16.pipeline.tasks` pass tables of events
+between processes:
+
+- `LoadFiles` (offline) reads files and sends `pyarrow.Table`s of at
+  most `batch_size` events.
+- `ConvertToEvents` (live) decodes the raw data of each module and
+  sends a dictionary module → table; `PickSingleModule` picks the table
+  of one module.
+- `SortEvents` adds a `chunk_timestamp` column, the Unix time of each
+  event in s (following clock resets, see `pixie16.pipeline.UnixTime`),
+  and sends the events sorted by it.
+- `GatherEvents` joins tables until it has `size` events.
+
+All tables have the columns of `StreamDecoder` (all optional groups are
+present, null where an event does not have them), so they can be
+joined with `pyarrow.concat_tables`. A task that receives a table can
+use the columns directly (`table.column("energy").to_numpy()`), or
+convert it with `table.to_pandas()` or `table.to_pylist()`. Empty tables
+are not sent.
+
+`pixie16.live.LiveDataReader` decodes live data in a thread and calls
+its table callbacks (`add_table_callback`) with a table of the new
+events.
+
+The per-event reader of earlier versions (`Event`,
+`ListModeDataReader`, `StreamReader`, `FileReader`,
+`events_from_files_generator`) was removed in version 5.0; use
+`read_list_mode_data`, `decode_files` or `StreamDecoder` instead.
 `data_rate_from_file`, `data_rate_per_channel_from_file` and the
 timestamp generators use the columnar decoder.

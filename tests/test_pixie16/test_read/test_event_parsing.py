@@ -1,8 +1,9 @@
 """Unit tests for Pixie16 list-mode event parsing.
 
-Covers every supported header_length variant (4–18 words), the FileReader
-and StreamReader paths, trace decoding, and cross-chunk stitching via
-synthetic binary data built by the make_event_words conftest helper.
+Covers every supported header_length variant (4–18 words), the file
+(decode_files) and stream (StreamDecoder) paths, trace decoding, and
+cross-chunk stitching via synthetic binary data built by the
+make_event_words conftest helper.
 """
 
 from types import SimpleNamespace
@@ -10,12 +11,25 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pixie16.read.list_mode.list_mode_data_reader import (
-    EmptyError,
-    FileReader,
-    ListModeDataReader,
-    StreamReader,
-)
+from pixie16.read import StreamDecoder, decode_files
+
+
+def _rows(table):
+    """The rows of a table of events as objects with one attribute per column."""
+    return [SimpleNamespace(**row) for row in table.to_pylist()]
+
+
+def _from_file(path):
+    """All events of a file."""
+    return _rows(decode_files([path]).table)
+
+
+def _from_stream(words):
+    """All events of words put into a StreamDecoder."""
+    decoder = StreamDecoder()
+    decoder.put(words)
+    return _rows(decoder.pop())
+
 
 # ---------------------------------------------------------------------------
 # Shared test values
@@ -117,12 +131,12 @@ def _write_bin(tmp_path, *arrays, name="events.bin"):
 
 
 # ---------------------------------------------------------------------------
-# FileReader path — one event per header variant
+# File path (decode_files) — one event per header variant
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("esum,qdc,ext_ts", HEADER_CONFIGS)
-def test_header_variants_via_filereader(tmp_path, make_event_words, esum, qdc, ext_ts):
+def test_header_variants_via_file(tmp_path, make_event_words, esum, qdc, ext_ts):
     words = make_event_words(
         channel=CHANNEL,
         slot=SLOT,
@@ -136,21 +150,19 @@ def test_header_variants_via_filereader(tmp_path, make_event_words, esum, qdc, e
         ext_ts=ext_ts,
     )
     p = _write_bin(tmp_path, words)
-    with FileReader([p]) as r:
-        reader = ListModeDataReader(r)
-        event = reader.pop()
+    (event,) = _from_file(p)
 
     _assert_base_fields(event)
     _assert_optional_fields(event, esum, qdc, ext_ts)
 
 
 # ---------------------------------------------------------------------------
-# StreamReader path — one event per header variant
+# Stream path (StreamDecoder) — one event per header variant
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("esum,qdc,ext_ts", HEADER_CONFIGS)
-def test_header_variants_via_streamreader(make_event_words, esum, qdc, ext_ts):
+def test_header_variants_via_stream(make_event_words, esum, qdc, ext_ts):
     words = make_event_words(
         channel=CHANNEL,
         slot=SLOT,
@@ -163,10 +175,7 @@ def test_header_variants_via_streamreader(make_event_words, esum, qdc, ext_ts):
         qdc=qdc,
         ext_ts=ext_ts,
     )
-    sr = StreamReader()
-    sr.put(words)
-    reader = ListModeDataReader(sr)
-    event = reader.pop()
+    (event,) = _from_stream(words)
 
     _assert_base_fields(event)
     _assert_optional_fields(event, esum, qdc, ext_ts)
@@ -190,15 +199,13 @@ def test_trace_parsing(tmp_path, make_event_words):
         trace=trace,
     )
     p = _write_bin(tmp_path, words)
-    with FileReader([p]) as r:
-        reader = ListModeDataReader(r)
-        event = reader.pop()
+    (event,) = _from_file(p)
 
     _assert_base_fields(event, trace=True)
     assert list(event.trace) == trace
 
 
-def test_trace_parsing_via_streamreader(make_event_words):
+def test_trace_parsing_via_stream(make_event_words):
     trace = list(range(50))  # 50 uint16 ADC samples
     words = make_event_words(
         channel=CHANNEL,
@@ -210,10 +217,7 @@ def test_trace_parsing_via_streamreader(make_event_words):
         cfd_frac=CFD_FRAC,
         trace=trace,
     )
-    sr = StreamReader()
-    sr.put(words)
-    reader = ListModeDataReader(sr)
-    event = reader.pop()
+    (event,) = _from_stream(words)
 
     _assert_base_fields(event, trace=True)
     assert list(event.trace) == trace
@@ -234,9 +238,7 @@ def test_pileup_flag(tmp_path, make_event_words):
         pileup=True,
     )
     p = _write_bin(tmp_path, words)
-    with FileReader([p]) as r:
-        reader = ListModeDataReader(r)
-        event = reader.pop()
+    (event,) = _from_file(p)
 
     assert event.pileup == True  # noqa: E712
 
@@ -253,9 +255,7 @@ def test_cfd_error_flag(tmp_path, make_event_words):
         cfd_frac=0,
     )
     p = _write_bin(tmp_path, words)
-    with FileReader([p]) as r:
-        reader = ListModeDataReader(r)
-        event = reader.pop()
+    (event,) = _from_file(p)
 
     assert event.CFD_error == True  # noqa: E712
     assert event.CFD_fraction == 0
@@ -281,9 +281,7 @@ def test_multiple_events_in_sequence(tmp_path, make_event_words):
         ]
     )
     p = _write_bin(tmp_path, all_words)
-    with FileReader([p]) as r:
-        reader = ListModeDataReader(r)
-        events = reader.pop_all()
+    events = _from_file(p)
 
     assert len(events) == n
     for i, e in enumerate(events):
@@ -292,7 +290,7 @@ def test_multiple_events_in_sequence(tmp_path, make_event_words):
 
 
 # ---------------------------------------------------------------------------
-# Cross-chunk stitching via StreamReader
+# Cross-chunk stitching via StreamDecoder
 # ---------------------------------------------------------------------------
 
 
@@ -310,17 +308,17 @@ def test_cross_chunk_stitching(make_event_words):
     event_length = len(words)
 
     for split_point in range(1, event_length):
-        sr = StreamReader()
-        reader = ListModeDataReader(sr)
+        decoder = StreamDecoder()
 
-        # First chunk — incomplete event, pop() must not succeed
-        sr.put(words[:split_point])
-        with pytest.raises(EmptyError):
-            reader.pop()
+        # First chunk — incomplete event, nothing is decoded yet
+        decoder.put(words[:split_point])
+        assert decoder.pop().num_rows == 0
+        assert decoder.leftover == split_point
 
         # Second chunk completes the event
-        sr.put(words[split_point:])
-        event = reader.pop()
+        decoder.put(words[split_point:])
+        (event,) = _rows(decoder.pop())
+        assert decoder.leftover == 0
 
         assert event.channel == CHANNEL, f"split_point={split_point}"
         assert event.energy == ENERGY, f"split_point={split_point}"
@@ -340,15 +338,13 @@ def test_cross_chunk_stitching_with_extras(make_event_words):
     event_length = len(words)
 
     for split_point in range(1, event_length):
-        sr = StreamReader()
-        reader = ListModeDataReader(sr)
+        decoder = StreamDecoder()
 
-        sr.put(words[:split_point])
-        with pytest.raises(EmptyError):
-            reader.pop()
+        decoder.put(words[:split_point])
+        assert decoder.pop().num_rows == 0
 
-        sr.put(words[split_point:])
-        event = reader.pop()
+        decoder.put(words[split_point:])
+        (event,) = _rows(decoder.pop())
 
         assert event.channel == CHANNEL, f"split_point={split_point}"
         assert event.energy == ENERGY, f"split_point={split_point}"

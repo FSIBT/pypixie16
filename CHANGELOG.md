@@ -10,7 +10,9 @@ List-mode data is decoded into one array per field by a new columnar
 decoder, written in Rust with a numpy fallback. `read_list_mode_data`
 is about 600 times faster (about 2 GB/s instead of 3 MB/s) and needs
 much less memory. See the new documentation page "Reading list-mode
-data".
+data". The pipeline tasks pass tables of events (pyarrow.Table)
+between processes instead of lists of `Event` objects, which makes
+`LoadFiles` about 100 times faster.
 
 ### Breaking changes
 - `read_list_mode_data` returns compact dtypes instead of int64/object
@@ -33,8 +35,29 @@ data".
 - Removed `read_list_mode_data_as_events` and `sort_events_by_channel`,
   and the deprecated `buffer_size` argument. Use `read_list_mode_data`
   (with `max_events=` instead of `max_size=`) and group with pandas, e.g.
-  `data.groupby("channel")`; `events_from_files_generator` still
-  returns `Event` objects
+  `data.groupby("channel")`
+- The old per-event reader was removed: `Event`, `ListModeDataReader`,
+  `FileReader`, `StreamReader`, `EmptyError`, `LeftoverBytesError`,
+  `events_from_files_generator`, `check_header`, `VALID_HEADER_LENGTHS`,
+  the `unpack_*` helpers and the module
+  `pixie16.read.list_mode.list_mode_data_reader`. Use
+  `read_list_mode_data` or `decode_files` for files and `StreamDecoder`
+  for data that arrives in pieces; the header fields of the events are
+  columns. `msgspec` is no longer a dependency
+- The pipeline tasks `LoadFiles`, `ConvertToEvents`, `PickSingleModule`,
+  `SortEvents` and `GatherEvents` send `pyarrow.Table`s (with the
+  columns of `StreamDecoder`; `ConvertToEvents` a dictionary
+  module → table) instead of lists of `Event` objects. `SortEvents`
+  adds a `chunk_timestamp` column (Unix time in s). Tasks that read the
+  events need to work on the table, e.g. `table.column("energy")`, or
+  convert it with `table.to_pylist()` or `table.to_pandas()`
+- `LoadFiles` sends tables of `batch_size` events (default 50 000
+  instead of 1 000); `buffer_size` is ignored. A partial event at the
+  end of the last file is still skipped, but now with a warning
+- `LiveDataReader` calls table callbacks (`add_table_callback`) with a
+  pyarrow.Table of the new events instead of one callback per `Event`;
+  `add_event_callback` and the `initial_buffer_size` argument were
+  removed
 - `plot.filter_events`, `plot.CFD` and `plot.energy_sums` take the
   DataFrame from `read_list_mode_data` instead of a list of events
 - `data_rate_from_file` and `data_rate_per_channel_from_file` bin by
@@ -49,6 +72,8 @@ data".
 - `CorruptDataError.offset` gives the position of the bad event, and
   the message names the file
 - `PartialEventWarning` when the last file ends with an incomplete event
+- `pixie16.pipeline.UnixTime` turns the timestamps of a run into Unix
+  times, following clock resets (used by `SortEvents`)
 - `pixie16.read.BACKEND` says whether the Rust extension or the numpy
   fallback is used; `PIXIE16_PURE_PYTHON=1` forces the numpy fallback
 - Wheels with the compiled extension (abi3, Python 3.11 and later) for
@@ -59,6 +84,9 @@ data".
 
 ### Changed
 - The binary browser and the scope's file replay use the new decoder
+- `SortEvents` works on whole tables (vectorized); the results are the
+  same as before
+- `PrintData` prints the number of events for tables
 
 ## [4.0.0] - 2026-12-01
 
