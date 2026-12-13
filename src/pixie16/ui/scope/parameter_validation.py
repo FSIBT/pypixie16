@@ -2,11 +2,28 @@
 Parameter validation system for PIXIE-16 with range checking.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import logging
 import threading
 
 logger = logging.getLogger(__name__)
+
+# Limits of XIA's PixieSDK (hw::limit in sdk/include/pixie/pixie16/defs.hpp)
+FAST_THRESHOLD_MAX = 65535  # FastThresh is 16 bits
+FASTFILTER_MAX_LEN = 127  # FastLength + FastGap
+FASTLENGTH_MIN_LEN = 2
+SLOWFILTER_MAX_LEN = 127  # SlowLength + SlowGap
+SLOWLENGTH_MIN_LEN = 2
+SLOWGAP_MIN_LEN = 3
+CFDDELAY_MIN = 1  # FPGA cycles
+CFDDELAY_MAX = 63
+CFDSCALE_MAX = 7
+CFDTHRESH_MIN = 1
+CFDTHRESH_MAX = 65535
+
+# FPGA clock (MHz) and ADC samples per FPGA cycle (adc_clk_div) per module
+# type (PixieSDK sdk/src/pixie/eeprom.cpp: fpga_clk_mhz = adc_msps / adc_clk_div)
+MODULE_CLOCKS = {"100MHz": (100, 1), "250MHz": (125, 2), "500MHz": (100, 5)}
 
 
 @dataclass
@@ -31,31 +48,64 @@ class PixieParameterValidator:
             module_type: "100MHz", "250MHz", or "500MHz" for timing calculations
         """
         self.module_type = module_type
+        self.fpga_clk_mhz, self.adc_clk_div = MODULE_CLOCKS.get(
+            module_type, MODULE_CLOCKS["500MHz"]
+        )
+        # module SlowFilterRange and the FastLength (FPGA cycles) of the
+        # channel; some limits depend on them (see set_filter_context)
+        self.slow_filter_range = 1
+        self.fast_length = None
         self.parameters = self._initialize_parameter_specs()
+        self.set_filter_context()
+
+    def set_filter_context(self, slow_filter_range=None, fast_length=None):
+        """Update the limits that depend on SlowFilterRange and FastLength.
+
+        - ENERGY_RISETIME and ENERGY_FLATTOP: SlowLength = round(µs *
+          fpga_clk_mhz / 2**SlowFilterRange) (PixieSDK channel.cpp,
+          energy_risetime_flattop), with SlowLength >= 2, SlowGap >= 3 and
+          SlowLength + SlowGap <= 127
+        - TRIGGER_THRESHOLD: FastThresh = TRIGGER_THRESHOLD * FastLength *
+          adc_clk_div must stay below FAST_THRESHOLD_MAX (channel.cpp,
+          trigger_threshold, changes larger values). Without a known
+          FastLength, its minimum (2) is used.
+        """
+        if slow_filter_range is not None:
+            self.slow_filter_range = int(slow_filter_range)
+        if fast_length is not None:
+            self.fast_length = max(int(fast_length), FASTLENGTH_MIN_LEN)
+        step = 2**self.slow_filter_range / self.fpga_clk_mhz  # µs
+        limits = {
+            "ENERGY_RISETIME": (
+                SLOWLENGTH_MIN_LEN * step,
+                (SLOWFILTER_MAX_LEN - SLOWGAP_MIN_LEN) * step,
+            ),
+            "ENERGY_FLATTOP": (
+                SLOWGAP_MIN_LEN * step,
+                (SLOWFILTER_MAX_LEN - SLOWLENGTH_MIN_LEN) * step,
+            ),
+            "TRIGGER_THRESHOLD": (
+                1,
+                (FAST_THRESHOLD_MAX - 1)
+                // ((self.fast_length or FASTLENGTH_MIN_LEN) * self.adc_clk_div),
+            ),
+        }
+        for name, (low, high) in limits.items():
+            self.parameters[name] = replace(
+                self.parameters[name], min_value=low, max_value=high
+            )
 
     def _initialize_parameter_specs(self) -> dict[str, ParameterSpec]:
         # Module type dependent timing constraints
         if self.module_type == "100MHz":
             trigger_rise_max = 127 * 0.01  # 127 * 10ns
             trigger_flat_max = 125 * 0.01  # 125 * 10ns
-            energy_rise_min = 2 * 0.01  # 2 * 10ns
-            energy_rise_max = 124 * 0.01  # 124 * 10ns
-            energy_flat_min = 3 * 0.01  # 3 * 10ns
-            energy_flat_max = 125 * 0.01  # 125 * 10ns
         elif self.module_type == "250MHz":
             trigger_rise_max = 127 * 0.008  # 127 * 8ns
             trigger_flat_max = 125 * 0.008  # 125 * 8ns
-            energy_rise_min = 2 * 0.008  # 2 * 8ns
-            energy_rise_max = 124 * 0.008  # 124 * 8ns
-            energy_flat_min = 3 * 0.008  # 3 * 8ns
-            energy_flat_max = 125 * 0.008  # 125 * 8ns
         else:  # 500MHz
             trigger_rise_max = 127 * 0.01  # Same as 100MHz for now
             trigger_flat_max = 125 * 0.01
-            energy_rise_min = 2 * 0.01
-            energy_rise_max = 124 * 0.01
-            energy_flat_min = 3 * 0.01
-            energy_flat_max = 125 * 0.01
 
         specs = {
             # Core Trigger Parameters
@@ -90,8 +140,8 @@ class PixieParameterValidator:
             "ENERGY_RISETIME": ParameterSpec(
                 name="ENERGY_RISETIME",
                 data_type=float,
-                min_value=energy_rise_min,
-                max_value=energy_rise_max,
+                min_value=0.0,  # set in set_filter_context
+                max_value=0.0,
                 unit="μs",
                 description="Energy filter rise time",
                 dsp_variable="SLOWLENGTH",
@@ -99,8 +149,8 @@ class PixieParameterValidator:
             "ENERGY_FLATTOP": ParameterSpec(
                 name="ENERGY_FLATTOP",
                 data_type=float,
-                min_value=energy_flat_min,
-                max_value=energy_flat_max,
+                min_value=0.0,  # set in set_filter_context
+                max_value=0.0,
                 unit="μs",
                 description="Energy filter flat top time",
                 dsp_variable="SLOWGAP",
@@ -213,8 +263,9 @@ class PixieParameterValidator:
             "CFDDelay": ParameterSpec(
                 name="CFDDelay",
                 data_type=float,
-                min_value=0.0,
-                max_value=0.63,  # μs (63 FPGA ticks × 10ns)
+                # CFDDELAY_MIN/MAX FPGA cycles (PixieSDK defs.hpp)
+                min_value=CFDDELAY_MIN / self.fpga_clk_mhz,
+                max_value=CFDDELAY_MAX / self.fpga_clk_mhz,
                 unit="μs",
                 description="CFD delay time",
                 dsp_variable="CFDDELAY",
@@ -223,7 +274,7 @@ class PixieParameterValidator:
                 name="CFDScale",
                 data_type=float,
                 min_value=0.0,
-                max_value=8.0,
+                max_value=CFDSCALE_MAX,  # PixieSDK defs.hpp
                 unit="scale factor",
                 description="CFD scale factor",
                 dsp_variable="CFDSCALE",
@@ -231,8 +282,9 @@ class PixieParameterValidator:
             "CFDThresh": ParameterSpec(
                 name="CFDThresh",
                 data_type=int,
-                min_value=0,
-                max_value=65535,
+                # the SDK rejects values outside (channel.cpp cfd_thresh)
+                min_value=CFDTHRESH_MIN,
+                max_value=CFDTHRESH_MAX,
                 unit="ADC units",
                 description="CFD threshold",
                 dsp_variable="CFDTHRESH",

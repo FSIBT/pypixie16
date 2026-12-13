@@ -119,6 +119,19 @@ def settings_to_channel_parameters(module_data: dict) -> list[dict[str, any]]:
         for ch, (paf, delay) in enumerate(zip(paf_length, trigger_delay)):
             channels[ch]["TRACE_DELAY"] = (paf - delay / ffr) / fpga_mhz * ffr
 
+    # The energy filter of the scope needs SlowFilterRange (a module
+    # parameter) and PeakSample, which can be set independently of
+    # SlowLength and SlowGap; PEAK_SEP says which filter it belongs to
+    if "SlowFilterRange" in mod_in:
+        for params in channels:
+            params["SLOW_FILTER_RANGE"] = int(mod_in["SlowFilterRange"])
+    peak_sample = values("PeakSample")
+    peak_sep = values("PeakSep")
+    if peak_sample is not None and peak_sep is not None:
+        for ch, (sample, sep) in enumerate(zip(peak_sample, peak_sep)):
+            channels[ch]["PEAK_SAMPLE"] = int(sample)
+            channels[ch]["PEAK_SEP"] = int(sep)
+
     return channels
 
 
@@ -854,6 +867,13 @@ class DynamicPixieHardwareManager:
                     updated_params[param] = value
             except Exception as e:
                 logger.warning(f"Could not refresh {param}: {e}")
+        # needed to convert ENERGY_RISETIME/FLATTOP to SlowLength/SlowGap
+        try:
+            updated_params["SLOW_FILTER_RANGE"] = int(
+                px.SDK.read_single_module_parameter("SLOW_FILTER_RANGE", module)
+            )
+        except Exception as e:
+            logger.warning(f"Could not refresh SLOW_FILTER_RANGE: {e}")
 
         if updated_params:
             with self.parameter_lock:

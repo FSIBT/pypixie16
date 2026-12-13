@@ -51,6 +51,42 @@ from .persistence_histogram import PersistenceHistogram
 
 logger = logging.getLogger(__name__)
 
+# FPGA clock of the 500 MHz modules: adc_msps / adc_clk_div = 500 / 5
+# (PixieSDK sdk/src/pixie/eeprom.cpp)
+FPGA_CLOCK_MHZ = 100
+
+
+def _fpga_cycles(us):
+    """µs → FastLength/FastGap in FPGA cycles.
+
+    The SDK divides by 2**FastFilterRange (channel.cpp trigger_risetime),
+    which is always 0 (FASTFILTERRANGE_MAX in sdk/include/pixie/pixie16/defs.hpp).
+    """
+    return int(round(us * FPGA_CLOCK_MHZ))
+
+
+# SDK parameter → (hardware_params key, conversion or None for a direct copy)
+PARAMETER_TO_PLOTTER = {
+    "TRIGGER_THRESHOLD": ("fast_threshold", None),
+    "TRIGGER_RISETIME": ("fast_L", _fpga_cycles),
+    "TRIGGER_FLATTOP": ("fast_G", _fpga_cycles),
+    "TAU": ("decay_ns", lambda v: v * 1000),  # µs → ns
+    "CFDDelay": ("CFD_delay", None),  # FPGA cycles
+    "CFDThresh": ("CFD_threshold", None),
+}
+
+# parameters that set the energy filter (energy_L, energy_G, energy_R and
+# energy_P together, see TracesPlotter.set_hardware_parameter)
+ENERGY_PARAMETERS = {
+    "ENERGY_RISETIME",  # µs
+    "ENERGY_FLATTOP",  # µs
+    "ENERGY_L",  # UI only: SlowLength in decimated steps
+    "ENERGY_G",  # UI only: SlowGap in decimated steps
+    "SLOW_FILTER_RANGE",  # module parameter
+    "PEAK_SAMPLE",  # PeakSample, if known (settings file)
+    "PEAK_SEP",  # PeakSep that PEAK_SAMPLE was set for
+}
+
 
 class TracesPlotter(QWidget):
     # Signal for hardware parameter changes
@@ -133,6 +169,10 @@ class TracesPlotter(QWidget):
             "energy_P": 12,  # PeakSample (default_peak_sample of L+G, R)
             "decay_ns": 28.0,  # Decay time in nanoseconds
         }
+        # ENERGY_RISETIME and ENERGY_FLATTOP in µs (None: keep energy_L/G),
+        # and PeakSample and PeakSep from a settings file
+        self._energy_us = {"energy_L": None, "energy_G": None}
+        self._peak_sample = {"PEAK_SAMPLE": None, "PEAK_SEP": None}
 
         self.trigger_points = {ch: {} for ch in self.channels}
         self.peak_sample_points = {ch: {} for ch in self.channels}
@@ -977,36 +1017,61 @@ class TracesPlotter(QWidget):
             if not params:
                 return
 
-            # Map SDK names → plotter keys (same mapping as app._PARAM_TO_PLOTTER)
-            mapping = {
-                "TRIGGER_THRESHOLD": ("fast_threshold", None),
-                "TRIGGER_RISETIME": ("fast_L", lambda v: int(round(v / 0.01))),
-                "TRIGGER_FLATTOP": ("fast_G", lambda v: int(round(v / 0.01))),
-                "ENERGY_RISETIME": ("energy_L", lambda v: int(round(v / 0.01))),
-                "ENERGY_FLATTOP": ("energy_G", lambda v: int(round(v / 0.01))),
-                "TAU": ("decay_ns", lambda v: v * 1000),
-                "CFDDelay": ("CFD_delay", None),
-                "CFDThresh": ("CFD_threshold", None),
-            }
-            for sdk_name, (plotter_key, converter) in mapping.items():
-                if sdk_name in params:
-                    val = params[sdk_name]
-                    self.hardware_params[plotter_key] = (
-                        converter(val) if converter else val
-                    )
-            self.update_peak_sample()
+            for name, value in params.items():
+                self.set_hardware_parameter(name, value)
         except Exception as e:
             print(f"Could not load hardware params for Ch{channel}: {e}")
 
         else:
             pass  # channel_combo not available or invalid index
 
-    def update_peak_sample(self):
-        """Set energy_P to the PeakSample that XIA's SDK uses for the energy filter."""
-        self.hardware_params["energy_P"] = default_peak_sample(
-            self.hardware_params["energy_L"] + self.hardware_params["energy_G"],
-            self.hardware_params["energy_R"],
-        )
+    def set_hardware_parameter(self, name, value):
+        """Set a parameter of the module (SDK name and units).
+
+        Returns True if the plots use the parameter. The energy filter
+        follows XIA's SDK (sdk/src/pixie/pixie16/channel.cpp):
+        SlowLength = round(ENERGY_RISETIME * 100 MHz / 2**SlowFilterRange)
+        and the same for SlowGap (energy_risetime_flattop), and the
+        PeakSample is that of a settings file for the same PeakSep, or
+        else the one the SDK sets (`default_peak_sample`). The values are
+        calculated again from the times when SLOW_FILTER_RANGE changes,
+        so the order of the parameters does not matter.
+        """
+        if name in PARAMETER_TO_PLOTTER:
+            key, convert = PARAMETER_TO_PLOTTER[name]
+            self.hardware_params[key] = convert(value) if convert else value
+            return True
+        if name not in ENERGY_PARAMETERS:
+            return False
+        steps = 2 ** self.hardware_params["energy_R"]
+        if name == "SLOW_FILTER_RANGE":
+            self.hardware_params["energy_R"] = int(value)
+        elif name == "ENERGY_RISETIME":
+            self._energy_us["energy_L"] = float(value)
+        elif name == "ENERGY_FLATTOP":
+            self._energy_us["energy_G"] = float(value)
+        elif name == "ENERGY_L":
+            self._energy_us["energy_L"] = int(value) * steps / FPGA_CLOCK_MHZ
+        elif name == "ENERGY_G":
+            self._energy_us["energy_G"] = int(value) * steps / FPGA_CLOCK_MHZ
+        else:
+            self._peak_sample[name] = int(value)
+        self._update_energy_filter()
+        return True
+
+    def _update_energy_filter(self):
+        hp = self.hardware_params
+        steps = 2 ** hp["energy_R"]
+        for key, us in self._energy_us.items():
+            if us is not None:
+                hp[key] = int(round(us * FPGA_CLOCK_MHZ / steps))
+        peak_sep = hp["energy_L"] + hp["energy_G"]
+        if self._peak_sample["PEAK_SEP"] == peak_sep and (
+            self._peak_sample["PEAK_SAMPLE"] is not None
+        ):
+            hp["energy_P"] = self._peak_sample["PEAK_SAMPLE"]
+        else:
+            hp["energy_P"] = default_peak_sample(peak_sep, hp["energy_R"])
 
     def update_channel_polarity(self):
         if hasattr(self, "channel_combo") and hasattr(self, "polarity_combo"):

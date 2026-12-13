@@ -744,12 +744,104 @@ def test_peak_sample_follows_energy_filter(scope):
 
     app = scope
     plotter = app.spectrum_tab
-    plotter.hardware_params["energy_R"] = 2
+    app._sync_parameter_to_plotter("SLOW_FILTER_RANGE", 2, plotter.channels[0])
     app._sync_parameter_to_plotter("ENERGY_FLATTOP", 0.2, plotter.channels[0])
     hp = plotter.hardware_params
+    assert hp["energy_G"] == 5  # 0.2 µs = 20 FPGA cycles = 5 steps of 4
     assert hp["energy_P"] == pixie16.analyze.default_peak_sample(
         hp["energy_L"] + hp["energy_G"], 2
     )
+
+
+def _settings_module(slow_length=10, slow_gap=5, sfr=1, peak_sample=None):
+    channel = {"SlowLength": [slow_length], "SlowGap": [slow_gap]}
+    if peak_sample is not None:
+        channel["PeakSample"] = [peak_sample]
+        channel["PeakSep"] = [slow_length + slow_gap]
+    return {
+        "channel": {"input": channel},
+        "module": {"input": {"SlowFilterRange": sfr}},
+    }
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_energy_filter_from_settings_file(scope, reverse):
+    """SlowLength and SlowGap are decimated steps (2**SlowFilterRange cycles)."""
+    from pixie16.ui.scope.hardware_manager import settings_to_channel_parameters
+
+    plotter = scope.spectrum_tab
+    (params,) = settings_to_channel_parameters(_settings_module())
+    assert params["SLOW_FILTER_RANGE"] == 1
+    items = list(params.items())
+    for name, value in reversed(items) if reverse else items:
+        scope._sync_parameter_to_plotter(name, value, plotter.channels[0])
+    hp = plotter.hardware_params
+    # the old conversion (µs / 0.01) gave 20 and 10
+    assert (hp["energy_L"], hp["energy_G"], hp["energy_R"]) == (10, 5, 1)
+    assert hp["energy_P"] == 12  # PeakSep - 3 for SlowFilterRange 1
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_peak_sample_from_settings_file(scope, reverse):
+    from pixie16.ui.scope.hardware_manager import settings_to_channel_parameters
+
+    plotter = scope.spectrum_tab
+    (params,) = settings_to_channel_parameters(_settings_module(peak_sample=9))
+    items = list(params.items())
+    for name, value in reversed(items) if reverse else items:
+        scope._sync_parameter_to_plotter(name, value, plotter.channels[0])
+    assert plotter.hardware_params["energy_P"] == 9
+    # a different filter gets the PeakSample of the SDK
+    scope._sync_parameter_to_plotter("ENERGY_FLATTOP", 0.2, plotter.channels[0])
+    assert plotter.hardware_params["energy_P"] == 10 + 10 - 3
+
+
+def test_energy_filter_from_microseconds(scope):
+    plotter = scope.spectrum_tab
+    for name, value in [
+        ("ENERGY_RISETIME", 0.2),
+        ("ENERGY_FLATTOP", 0.1),
+        ("SLOW_FILTER_RANGE", 1),
+    ]:
+        scope._sync_parameter_to_plotter(name, value, plotter.channels[0])
+    hp = plotter.hardware_params
+    assert (hp["energy_L"], hp["energy_G"], hp["energy_R"]) == (10, 5, 1)
+    # SlowFilterRange 2: SlowLength = round(0.2 µs * 100 MHz / 4)
+    scope._sync_parameter_to_plotter("SLOW_FILTER_RANGE", 2, plotter.channels[0])
+    assert (hp["energy_L"], hp["energy_G"]) == (5, 2)
+    # ENERGY_L/ENERGY_G are SlowLength and SlowGap
+    scope._sync_parameter_to_plotter("ENERGY_L", 7, plotter.channels[0])
+    assert hp["energy_L"] == 7
+
+
+def test_trigger_filter_from_microseconds(scope):
+    plotter = scope.spectrum_tab
+    scope._sync_parameter_to_plotter("TRIGGER_RISETIME", 0.1, plotter.channels[0])
+    scope._sync_parameter_to_plotter("TRIGGER_FLATTOP", 0.02, plotter.channels[0])
+    assert plotter.hardware_params["fast_L"] == 10
+    assert plotter.hardware_params["fast_G"] == 2
+
+
+def test_panel_keeps_energy_times_and_steps_in_step(scope):
+    controls = scope.parameter_controls
+    widgets = controls.parameter_widgets
+    controls.set_all_parameters({"SLOW_FILTER_RANGE": 1, "ENERGY_RISETIME": 0.2})
+    assert widgets["ENERGY_L"].value() == 10
+    widgets["ENERGY_G"].setValue(5)
+    assert widgets["ENERGY_FLATTOP"].value() == pytest.approx(0.1)
+    # the limits follow SlowFilterRange: (127 - 3) steps of 2**3 cycles
+    controls.set_all_parameters({"SLOW_FILTER_RANGE": 3})
+    assert widgets["ENERGY_RISETIME"].maximum() == pytest.approx(124 * 8 / 100)
+    # SlowLength and SlowGap stay, the times change (as in the SDK)
+    assert widgets["ENERGY_L"].value() == 10
+    assert widgets["ENERGY_RISETIME"].value() == pytest.approx(0.8)
+
+
+def test_panel_threshold_limit_follows_fast_length(scope):
+    controls = scope.parameter_controls
+    controls.parameter_widgets["TRIGGER_RISETIME"].setValue(0.1)
+    # FastThresh = TRIGGER_THRESHOLD * 10 * 5 must stay below 65535
+    assert controls.parameter_widgets["TRIGGER_THRESHOLD"].maximum() == 1310
 
 
 def test_live_reader_error_stops_acquisition_and_is_shown(scope, qapp):

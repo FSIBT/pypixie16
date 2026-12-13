@@ -1061,27 +1061,6 @@ class PixieScopeApp(QMainWindow):
         except Exception as e:
             print(f"Error updating display channels: {e}")
 
-    # Mapping from SDK parameter names to traces_plotter hardware_params keys.
-    # Conversion: None = direct copy, otherwise a callable (value) -> plotter value.
-    _PARAM_TO_PLOTTER = {
-        "TRIGGER_THRESHOLD": ("fast_threshold", None),
-        "TRIGGER_RISETIME": (
-            "fast_L",
-            lambda v: int(round(v / 0.01)),
-        ),  # μs → FPGA ticks
-        "TRIGGER_FLATTOP": (
-            "fast_G",
-            lambda v: int(round(v / 0.01)),
-        ),  # μs → FPGA ticks
-        "ENERGY_RISETIME": ("energy_L", lambda v: int(round(v / 0.01))),  # μs → steps
-        "ENERGY_FLATTOP": ("energy_G", lambda v: int(round(v / 0.01))),  # μs → steps
-        "TAU": ("decay_ns", lambda v: v * 1000),  # μs → ns
-        "CFDDelay": ("CFD_delay", None),  # FPGA ticks
-        "CFDThresh": ("CFD_threshold", None),  # ADC units
-        "ENERGY_L": ("energy_L", None),  # UI-only, direct FPGA steps
-        "ENERGY_G": ("energy_G", None),  # UI-only, direct FPGA steps
-    }
-
     def apply_all_parameters(self, param_name, value, module, channel):
         """Called for each parameter from Apply to Channel. Batches via a timer."""
         # Accumulate parameters to apply
@@ -1145,6 +1124,15 @@ class PixieScopeApp(QMainWindow):
         QApplication.processEvents()
 
         # Apply all parameters to hardware
+        # limits that depend on SlowFilterRange and FastLength, as in the panel
+        controls = self.parameter_controls.validator
+        risetimes = [v for name, v, _, _ in params if name == "TRIGGER_RISETIME"]
+        self.parameter_validator.set_filter_context(
+            controls.slow_filter_range,
+            round(risetimes[-1] * controls.fpga_clk_mhz)
+            if risetimes
+            else controls.fast_length,
+        )
         success_count = 0
         for param_name, value, mod, ch in params:
             is_valid, corrected_value, error_msg = (
@@ -1225,17 +1213,8 @@ class PixieScopeApp(QMainWindow):
             plotter.channel_polarity[channel] = is_normal
             return
 
-        mapping = self._PARAM_TO_PLOTTER.get(param_name)
-        if mapping is None:
-            return
-
-        plotter_key, converter = mapping
-        plotter_value = converter(value) if converter else value
-        plotter.hardware_params[plotter_key] = plotter_value
-        if plotter_key in ("energy_L", "energy_G", "energy_R") and hasattr(
-            plotter, "update_peak_sample"
-        ):
-            plotter.update_peak_sample()
+        if hasattr(plotter, "set_hardware_parameter"):
+            plotter.set_hardware_parameter(param_name, value)
 
     def read_parameters_from_hardware(self):
         """Read parameters synchronously. The PIXIE SDK is not thread-safe."""

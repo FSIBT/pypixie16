@@ -236,6 +236,19 @@ between processes instead of lists of `Event` objects, which makes
   the units of `PeakSep` (slow filter cycles), `QDCLen0-7` and
   `FtrigoutDelay` (FPGA cycles) are given; the unit of `CFDThresh` was
   misspelled
+- The scope converted ENERGY_RISETIME and ENERGY_FLATTOP to FPGA cycles
+  but used them as steps of the decimated energy filter, and kept
+  SlowFilterRange at 1. It now reads SlowFilterRange (module parameter
+  or settings file) and uses SlowLength = round(µs × 100 /
+  2^SlowFilterRange) as XIA's SDK does (0.2 µs with SlowFilterRange 1
+  gave 20 steps instead of 10), and the PeakSample of a settings file
+  where it belongs to the same filter. ENERGY_L/ENERGY_G (SlowLength and
+  SlowGap) and the times are kept in step in the parameter panel
+- Input limits of the scope follow XIA's SDK: the energy filter times
+  depend on SlowFilterRange (SlowLength ≥ 2, SlowGap ≥ 3, sum ≤ 127
+  steps), TRIGGER_THRESHOLD × FastLength × 5 stays below 65535
+  (FastThresh is 16 bits), CFDScale is at most 7, and CFDDelay and
+  CFDThresh are at least 1
 - `get_fast_trigger_index` triggers when the filter reaches the
   threshold (>=), like `calculate_CFD`, instead of only when it goes
   above it; on list-mode data this gave the reported trigger in 3

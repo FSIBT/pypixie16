@@ -514,6 +514,71 @@ class ParameterControls(QGroupBox):
         self.load_preset_btn.clicked.connect(self.load_preset)
         self.save_preset_btn.clicked.connect(self.save_preset)
 
+        # limits and energy filter steps that depend on other parameters
+        self.trigger_rise_spin.valueChanged.connect(self._update_threshold_limit)
+        self._update_threshold_limit(self.trigger_rise_spin.value())
+        for name in self._ENERGY_PARTNERS:
+            self.parameter_widgets[name].valueChanged.connect(
+                lambda value, name=name: self._link_energy_parameter(name, value)
+            )
+
+    # ENERGY_RISETIME/FLATTOP (µs) and ENERGY_L/G (SlowLength/SlowGap in
+    # decimated steps) describe the same filter and are kept in step
+    _ENERGY_PARTNERS = {
+        "ENERGY_RISETIME": "ENERGY_L",
+        "ENERGY_FLATTOP": "ENERGY_G",
+        "ENERGY_L": "ENERGY_RISETIME",
+        "ENERGY_G": "ENERGY_FLATTOP",
+    }
+
+    def _energy_step_us(self):
+        """Length of one decimated step of the energy filter in µs."""
+        return 2**self.validator.slow_filter_range / self.validator.fpga_clk_mhz
+
+    def _link_energy_parameter(self, name, value):
+        partner = self.parameter_widgets[self._ENERGY_PARTNERS[name]]
+        step = self._energy_step_us()
+        if name in ("ENERGY_RISETIME", "ENERGY_FLATTOP"):
+            # SlowLength = round(µs * fpga_clk_mhz / 2**SlowFilterRange)
+            # (PixieSDK channel.cpp, energy_risetime_flattop)
+            new = int(round(value / step))
+        else:
+            new = value * step
+        partner.blockSignals(True)
+        partner.setValue(new)
+        partner.blockSignals(False)
+
+    def _update_threshold_limit(self, risetime_us):
+        self.update_filter_limits(
+            fast_length=round(risetime_us * self.validator.fpga_clk_mhz)
+        )
+
+    def update_filter_limits(self, slow_filter_range=None, fast_length=None):
+        """Update the input limits for SlowFilterRange and FastLength."""
+        self.validator.set_filter_context(slow_filter_range, fast_length)
+        for name in ("ENERGY_RISETIME", "ENERGY_FLATTOP", "TRIGGER_THRESHOLD"):
+            widget = self.parameter_widgets.get(name)
+            if widget is None:
+                continue
+            spec = self.validator.get_parameter_info(name)
+            widget.spec = spec
+            widget.blockSignals(True)
+            if isinstance(widget, QSpinBox):
+                widget.setRange(int(spec.min_value), int(spec.max_value))
+            else:
+                widget.setRange(spec.min_value, spec.max_value)
+            widget.blockSignals(False)
+            widget.setToolTip(
+                f"{spec.description}\nRange: {spec.min_value:g}-"
+                f"{spec.max_value:g} {spec.unit}"
+            )
+        if slow_filter_range is not None:
+            # SlowLength and SlowGap stay, the times change (as in the SDK)
+            for name in ("ENERGY_L", "ENERGY_G"):
+                if name in self.parameter_widgets:
+                    value = self.parameter_widgets[name].value()
+                    self._link_energy_parameter(name, value)
+
     def apply_to_channel(self):
         """Apply only the parameters from the currently visible tab."""
         module = self.module_spin.value()
@@ -573,6 +638,15 @@ class ParameterControls(QGroupBox):
         return params
 
     def set_all_parameters(self, params: dict[str, any]):
+        # limits that depend on other parameters first
+        if "SLOW_FILTER_RANGE" in params or "TRIGGER_RISETIME" in params:
+            risetime = params.get("TRIGGER_RISETIME")
+            self.update_filter_limits(
+                slow_filter_range=params.get("SLOW_FILTER_RANGE"),
+                fast_length=None
+                if risetime is None
+                else round(risetime * self.validator.fpga_clk_mhz),
+            )
         for param_name, value in params.items():
             if param_name in self.parameter_widgets:
                 widget = self.parameter_widgets[param_name]

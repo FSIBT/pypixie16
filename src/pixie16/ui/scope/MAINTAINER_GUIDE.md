@@ -300,7 +300,7 @@ When making changes, verify:
 2. Add widget in the appropriate tab in `parameter_controls.py`
 3. Add to `_TAB_PARAMS` dict in `parameter_controls.py`
 4. Add to `refresh_parameter_cache` list in `hardware_manager.py`
-5. If it affects plotting, add to `_PARAM_TO_PLOTTER` in `app.py`
+5. If it affects plotting, add to `PARAMETER_TO_PLOTTER` (or `ENERGY_PARAMETERS`) in `traces_plotter.py`
 6. If it needs special routing, add to `MODULE_PARAMETERS`, `BIT_PARAMETERS`, or `UI_ONLY_PARAMETERS` in `hardware_manager.py`
 
 ### To add a new plot/analysis tab:
