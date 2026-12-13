@@ -385,7 +385,9 @@ class ContinuousSpectrumPlotter(QWidget):
                 np.array([trace]),
                 hardware_params["fast_L"],
                 hardware_params["fast_G"],
-                hardware_params["fast_threshold"],
+                # the fast filter crosses FastThresh/FastLength,
+                # which is 5 * TRIGGER_THRESHOLD (fast_threshold)
+                5 * hardware_params["fast_threshold"],
                 baseline_index=50,
             )
 
@@ -427,26 +429,15 @@ class ContinuousSpectrumPlotter(QWidget):
             )
             three_sums_data = three_sums_result["three_sums_results"][0]
 
-            # Calculate peak sample position
-            L = hardware_params["energy_L"]
-            G = hardware_params["energy_G"]
+            # the energy is sampled at the decimated point PeakSample+1
+            # after the decimated point of the trigger (as in
+            # compute_energy_filter); the sums are aligned with the
+            # trace at the last point that they use
             P = hardware_params["energy_P"]
-
             slow_filter_range = 2**R
-            samples_per_energy_cycle = slow_filter_range * 5
-
-            ramp_duration = (L + G) * samples_per_energy_cycle
-            flat_area_start = ramp_duration
-            flat_area_length = P * samples_per_energy_cycle
-            peak_sample_offset = flat_area_start + (flat_area_length // 2)
-
-            fast_trigger_raw_pos = trigger_index * samples_per_energy_cycle
-            peak_sample_raw_pos = fast_trigger_raw_pos + peak_sample_offset
-
-            # decimated point where S1 starts
-            energy_index = int(peak_sample_raw_pos // samples_per_energy_cycle)
-            # the sums are aligned with the trace at the last point of S3
-            sums_index = (energy_index + 2 * L + G - 1) * slow_filter_range
+            sums_index = (
+                trigger_index // slow_filter_range + P + 1
+            ) * slow_filter_range
 
             # Get three sums values
             S1 = three_sums_data["S1"]

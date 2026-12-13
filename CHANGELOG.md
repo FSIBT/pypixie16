@@ -204,6 +204,17 @@ between processes instead of lists of `Event` objects, which makes
 - `plot.CFD` draws the fast filter threshold at FastThresh/FastLength:
   the filter is normalised by FastLength, while the Pixie-16 compares
   FastThresh with the sums
+- The scope calculates the CFD with the firmware parameters
+  (`CFD_PARAMETERS_500MHZ`) instead of using CFDDelay as the weight w,
+  and with the fast filter threshold of the channel instead of a fixed
+  100
+- The scope compares the fast filter with 5 × TRIGGER_THRESHOLD
+  (= FastThresh/FastLength) for the fast trigger, the CFD, the
+  calculated energies, the coincidence logic and the threshold line;
+  it used TRIGGER_THRESHOLD, which XIA's SDK also divides by the 5 ADC
+  samples per FPGA cycle, so it triggered at a 5 times lower threshold
+- The scope sets the peak sample of the energy filter from its L and G
+  (`default_peak_sample`) instead of from EMIN
 - `compute_energy_linearity` reports that it cannot fit constant
   energies instead of dividing by zero
 - A task that failed once no longer turns a finished pipeline back to

@@ -713,6 +713,45 @@ def test_fast_trigger_and_cfd_overlays_are_aligned(scope):
     assert np.nanmax(np.abs(cfd[: rise - 2])) == 0
 
 
+def test_cfd_uses_firmware_parameters(scope, monkeypatch):
+    """The CFD of the scope uses w, B, D, L of the firmware, not CFDDelay."""
+    import numpy as np
+
+    import pixie16.analyze
+    from pixie16.ui.scope import traces_plotter
+
+    plotter = scope.spectrum_tab
+    plotter.hardware_params["CFD_delay"] = 3
+    plotter.hardware_params["fast_threshold"] = 20
+    calls = []
+
+    def fake_CFD(traces, **kwargs):
+        calls.append(kwargs)
+        return np.zeros_like(traces, dtype=float), [None], None, [0]
+
+    monkeypatch.setattr(traces_plotter, "calculate_CFD", fake_CFD)
+    trace = np.full(500, 100, dtype=np.uint16)
+    plotter.compute_hardware_traces("cfd", trace, plotter.channels[0])
+    assert len(calls) == 1
+    for name, value in pixie16.analyze.CFD_PARAMETERS_500MHZ.items():
+        assert calls[0][name] == value
+    # FastThresh / FastLength = 5 * TRIGGER_THRESHOLD
+    assert calls[0]["FF_threshold"] == 100
+
+
+def test_peak_sample_follows_energy_filter(scope):
+    import pixie16.analyze
+
+    app = scope
+    plotter = app.spectrum_tab
+    plotter.hardware_params["energy_R"] = 2
+    app._sync_parameter_to_plotter("ENERGY_FLATTOP", 0.2, plotter.channels[0])
+    hp = plotter.hardware_params
+    assert hp["energy_P"] == pixie16.analyze.default_peak_sample(
+        hp["energy_L"] + hp["energy_G"], 2
+    )
+
+
 def test_live_reader_error_stops_acquisition_and_is_shown(scope, qapp):
     """Corrupt live data stops the run and shows the error in the status bar."""
     import numpy as np

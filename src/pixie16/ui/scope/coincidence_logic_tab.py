@@ -961,7 +961,9 @@ class CoincidenceLogicTab(QWidget):
 
             baseline_samples = min(100, trace_length // 3)
             baseline = np.mean(raw_trace[:baseline_samples])
-            threshold = self.hardware_params.get("fast_threshold", 100)
+            # the fast filter crosses FastThresh/FastLength, which is
+            # 5 * TRIGGER_THRESHOLD (fast_threshold)
+            threshold = 5 * self.hardware_params.get("fast_threshold", 100)
 
             # STEP 1: Local Fast Trigger
             try:

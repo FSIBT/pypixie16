@@ -1076,7 +1076,6 @@ class PixieScopeApp(QMainWindow):
         "ENERGY_RISETIME": ("energy_L", lambda v: int(round(v / 0.01))),  # μs → steps
         "ENERGY_FLATTOP": ("energy_G", lambda v: int(round(v / 0.01))),  # μs → steps
         "TAU": ("decay_ns", lambda v: v * 1000),  # μs → ns
-        "EMIN": ("energy_P", None),  # peak sample
         "CFDDelay": ("CFD_delay", None),  # FPGA ticks
         "CFDThresh": ("CFD_threshold", None),  # ADC units
         "ENERGY_L": ("energy_L", None),  # UI-only, direct FPGA steps
@@ -1233,6 +1232,10 @@ class PixieScopeApp(QMainWindow):
         plotter_key, converter = mapping
         plotter_value = converter(value) if converter else value
         plotter.hardware_params[plotter_key] = plotter_value
+        if plotter_key in ("energy_L", "energy_G", "energy_R") and hasattr(
+            plotter, "update_peak_sample"
+        ):
+            plotter.update_peak_sample()
 
     def read_parameters_from_hardware(self):
         """Read parameters synchronously. The PIXIE SDK is not thread-safe."""

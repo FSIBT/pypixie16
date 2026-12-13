@@ -42,6 +42,8 @@ from ...analyze import (
     compute_energy_filter,
     convert_trace_to_FPGA,
     calculate_CFD,
+    CFD_PARAMETERS_500MHZ,
+    default_peak_sample,
 )
 from .traces_replay import TraceReplayWidget, StoredTrace
 from .coincidence_logic_tab import CoincidenceLogicTab
@@ -128,7 +130,7 @@ class TracesPlotter(QWidget):
             "energy_R": 1,  # Range (slow_filter_range = 2**R)
             "energy_L": 10,  # Energy filter L steps
             "energy_G": 5,  # Energy filter G steps
-            "energy_P": 10,  # Peak sample
+            "energy_P": 12,  # PeakSample (default_peak_sample of L+G, R)
             "decay_ns": 28.0,  # Decay time in nanoseconds
         }
 
@@ -983,7 +985,6 @@ class TracesPlotter(QWidget):
                 "ENERGY_RISETIME": ("energy_L", lambda v: int(round(v / 0.01))),
                 "ENERGY_FLATTOP": ("energy_G", lambda v: int(round(v / 0.01))),
                 "TAU": ("decay_ns", lambda v: v * 1000),
-                "EMIN": ("energy_P", None),
                 "CFDDelay": ("CFD_delay", None),
                 "CFDThresh": ("CFD_threshold", None),
             }
@@ -993,11 +994,19 @@ class TracesPlotter(QWidget):
                     self.hardware_params[plotter_key] = (
                         converter(val) if converter else val
                     )
+            self.update_peak_sample()
         except Exception as e:
             print(f"Could not load hardware params for Ch{channel}: {e}")
 
         else:
             pass  # channel_combo not available or invalid index
+
+    def update_peak_sample(self):
+        """Set energy_P to the PeakSample that XIA's SDK uses for the energy filter."""
+        self.hardware_params["energy_P"] = default_peak_sample(
+            self.hardware_params["energy_L"] + self.hardware_params["energy_G"],
+            self.hardware_params["energy_R"],
+        )
 
     def update_channel_polarity(self):
         if hasattr(self, "channel_combo") and hasattr(self, "polarity_combo"):
@@ -2127,7 +2136,7 @@ class TracesPlotter(QWidget):
 
     def _add_threshold_lines(self, plot_widget, trace_data):
         # Always draw the fast-trigger threshold line (solid)
-        fast_thresh = self.hardware_params.get("fast_threshold", 0)
+        fast_thresh = self._fast_filter_threshold()
         if fast_thresh > 0:
             plot_widget.addItem(
                 pg.InfiniteLine(
@@ -2195,12 +2204,12 @@ class TracesPlotter(QWidget):
             cfd_result, _, _, _ = calculate_CFD(
                 working_trace[np.newaxis, :],
                 CFD_threshold=self.hardware_params.get("CFD_threshold", 50),
-                FF_threshold=self.hardware_params.get("FF_threshold", 100),
+                FF_threshold=self._fast_filter_threshold(),
                 Lf=fast_L * 0.01,
                 Gf=fast_G * 0.01,
-                w=self.hardware_params.get("CFD_delay", 5),
-                B=self.hardware_params.get("CFD_B", 5),
-                D=self.hardware_params.get("CFD_D", 5),
+                # w, B, D and L are fixed by the firmware; CFDDelay and
+                # CFDScale are not used by the 500 MHz modules
+                **CFD_PARAMETERS_500MHZ,
             )
             if cfd_result is not None and len(cfd_result) > 0:
                 return cfd_result[0]
@@ -2223,6 +2232,17 @@ class TracesPlotter(QWidget):
             # Unknown trace type - no real algorithm available
             return None
 
+    def _fast_filter_threshold(self):
+        """Threshold for the fast filter of `calculate_filter`.
+
+        TRIGGER_THRESHOLD (fast_threshold) is FastThresh / (FastLength *
+        5) for the 500 MHz modules (XIA's SDK divides by FastLength and
+        by the ADC samples per FPGA cycle). The fast filter is normalised
+        by FastLength only, so that a step of height h gives a plateau of
+        5*h: it crosses FastThresh / FastLength = 5 * TRIGGER_THRESHOLD.
+        """
+        return 5 * self.hardware_params.get("fast_threshold", 0)
+
     def _fast_trigger(self, working_trace):
         """Fast filter of a (polarity corrected) raw trace and its trigger.
 
@@ -2234,7 +2254,7 @@ class TracesPlotter(QWidget):
             working_trace[np.newaxis, :],
             L=self.hardware_params["fast_L"],
             G=self.hardware_params["fast_G"],
-            threshold=self.hardware_params["fast_threshold"],
+            threshold=self._fast_filter_threshold(),
         )
         trigger = None
         if fast_result["validation_passed"] and len(fast_result["trigger_indices"][0]):
