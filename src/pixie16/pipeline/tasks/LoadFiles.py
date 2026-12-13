@@ -1,3 +1,7 @@
+# Python 3.15+ imports these when they are first used (PEP 810); older
+# versions ignore __lazy_modules__.
+__lazy_modules__ = ["pixie16.read"]
+
 from pathlib import Path
 
 import numpy as np

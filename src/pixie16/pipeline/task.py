@@ -21,6 +21,11 @@ Task Lifecycle
 5. Graceful shutdown
 """
 
+# Python 3.15+ imports these when they are first used (PEP 810); older
+# versions ignore __lazy_modules__. A task that never handles a table
+# does not need pyarrow.
+__lazy_modules__ = ["pyarrow"]
+
 import io
 import os
 import abc
@@ -399,7 +404,9 @@ class Task(multiprocessing.Process):
         """
 
         if has_data(data) and not self._is_final:
-            if isinstance(data, pa.Table):
+            # data can only be a table if pyarrow is loaded; checking
+            # sys.modules keeps a lazy pyarrow from being imported here
+            if "pyarrow" in sys.modules and isinstance(data, pa.Table):
                 data = compact_table(data)
             self._push(Message.DATA(data))
 

@@ -1,9 +1,13 @@
+# Python 3.15+ imports these when they are first used (PEP 810); older
+# versions ignore __lazy_modules__.
+__lazy_modules__ = ["pixie16.control"]
+
 import time
 
 import numpy as np
 
 from .. import task
-from ... import control
+import pixie16.control as control
 
 
 PAUSE: float = 0.01  # wait between FIFO reads when there is not enough data

@@ -105,8 +105,11 @@ between processes instead of lists of `Event` objects, which makes
   PEP 810); older versions ignore this and import them as before.
   Lazy are `pixie16.ui` (Qt and the GUI modules), `pixie16.scan` and
   `pixie16.plot` (matplotlib), pandas in the readers, and each GUI in
-  `pixie16.ui`, so a program only loads the GUI it opens. On 3.15,
-  `import pixie16` takes 0.13 s instead of 0.48 s
+  `pixie16.ui`, so a program only loads the GUI it opens. The
+  list-mode decoder in `pixie16.read` and the modules that the pipeline
+  tasks use when they run (pyarrow, the decoder, `pixie16.control`) are
+  lazy as well, so a program that does not read data does not load
+  pyarrow. On 3.15, `import pixie16` takes 0.09 s instead of 0.48 s
 - `pixie16.ui` exports only the GUIs (`BinaryApp`, `CoincidenceApp`,
   `DataAcquisition`, `PixieScopeApp`) and `QApplication`, instead of
   every name of the GUI modules
