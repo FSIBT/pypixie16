@@ -6,26 +6,20 @@ Provides peak detection and Full Width Half Maximum analysis for spectrum data
 from __future__ import annotations
 
 
+import importlib.util
 import numpy as np
 from typing import Optional, Any, Union
 import logging
 
-try:
-    from scipy import signal
-    from scipy.ndimage import gaussian_filter1d
-
-    SCIPY_AVAILABLE = True
-except ImportError:
+# scipy and lmfit are imported where they are used: they take about
+# 0.3 s to import, and the scope only needs them for a FWHM analysis
+SCIPY_AVAILABLE = importlib.util.find_spec("scipy") is not None
+if not SCIPY_AVAILABLE:
     print("Warning: scipy not available, using numpy fallbacks for FWHM analysis")
-    SCIPY_AVAILABLE = False
 
-try:
-    import lmfit
-
-    LMFIT_AVAILABLE = True
-except ImportError:
+LMFIT_AVAILABLE = importlib.util.find_spec("lmfit") is not None
+if not LMFIT_AVAILABLE:
     print("Warning: lmfit not available, Gaussian fitting disabled")
-    LMFIT_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
 
@@ -166,6 +160,9 @@ class FWHMAnalyzer:
 
         # Smooth data for peak finding
         if SCIPY_AVAILABLE:
+            from scipy import signal
+            from scipy.ndimage import gaussian_filter1d
+
             smoothed = gaussian_filter1d(
                 roi_data.astype(float), sigma=self.smoothing_sigma
             )
@@ -439,6 +436,8 @@ class FWHMAnalyzer:
         return result
 
     def _create_model(self, background_type: str, n_peaks: int):
+        import lmfit.models
+
         if background_type == "constant":
             model = lmfit.models.ConstantModel(prefix="bg_")
         elif background_type == "quadratic":

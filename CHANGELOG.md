@@ -104,6 +104,8 @@ between processes instead of lists of `Event` objects, which makes
   when it is first used (`__lazy_modules__`, PEP 810), which makes
   `import pixie16` about 0.5 s faster; older versions import it as
   before
+- The scope's FWHM analysis imports scipy and lmfit when it runs, on all
+  Python versions, which saves about 0.25 s when the scope starts
 - `Pipeline.connect` no longer waits 0.1 s per task when there are no
   tasks from an earlier chain to clean up
 - Waiting and finished tasks handle control messages at once instead
