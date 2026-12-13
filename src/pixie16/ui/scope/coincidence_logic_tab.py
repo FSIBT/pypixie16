@@ -972,16 +972,8 @@ class CoincidenceLogicTab(QWidget):
                     raw_trace[np.newaxis, :], L=fast_L_us, G=fast_G_us, filter_range=0
                 )
 
+                # aligned with the trace (NaN where it cannot be calculated)
                 fast_filter = fast_result[0]
-
-                if len(fast_filter) < trace_length:
-                    fast_filter = np.pad(
-                        fast_filter,
-                        (0, trace_length - len(fast_filter)),
-                        mode="constant",
-                    )
-                elif len(fast_filter) > trace_length:
-                    fast_filter = fast_filter[:trace_length]
 
                 trigger_indices = np.where(fast_filter > threshold)[0]
                 if len(trigger_indices) > 0:

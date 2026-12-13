@@ -20,6 +20,28 @@ Typical Usage
 >>> CFD, cfdtime, fast_filter, IDXerr = analyze.calculate_CFD(
 ...     traces, Lf=0.02, Gf=0.02
 ... )
+
+Alignment of the outputs
+------------------------
+Every trace-like output has the same length as its input trace and is
+aligned with it sample by sample, so it can be plotted on the same
+x-axis as the trace. Points that cannot be calculated from the trace
+are NaN.
+
+The filters on the Pixie-16 run continuously, so we place each output
+point where the FPGA calculates it (manual section 3.3.8, eq. 3-1 and
+3-5):
+
+- The trapezoidal filters (fast filter, energy filter, the energy
+  sums) are causal: the output at sample i is calculated from the
+  input up to sample i. The first (2L+G-1) decimated steps of the
+  output are NaN, i.e. the padding is on the left.
+- The CFD (eq. 3-5) at sample k uses the input from k-B-D to k+L. The
+  first B+D and the last L+1 samples of the output are NaN.
+
+Where the trigger is in a trace depends on the settings (manual,
+section 4.2.3.9 "Capture Timing of List Mode Data Values", page 77): see
+`expected_trigger_index`.
 """
 
 from functools import wraps
@@ -154,6 +176,96 @@ def _pad(traces: np.ndarray, pad_length: int, value: int) -> np.ndarray:
     return out
 
 
+def _align(result: np.ndarray, length: int, offset: int) -> np.ndarray:
+    """Place the 2D result at column `offset` of a NaN array of the given length.
+
+    Values that would end up outside of [0, length) are dropped.
+    """
+    N, M = result.shape
+    out = np.full((N, length), np.nan)
+    start = max(offset, 0)
+    stop = min(offset + M, length)
+    if stop > start:
+        out[:, start:stop] = result[:, start - offset : stop - offset]
+    return out
+
+
+def _expand(result: np.ndarray, factor: int) -> np.ndarray:
+    """Repeat each point of 2D results `factor` times (as float)."""
+    result = result.astype(np.float64)
+    if factor == 1:
+        return result
+    return np.repeat(result, factor, axis=1)
+
+
+def _align_slow(results: np.ndarray, length: int, slow_filter_range: int, offset: int):
+    """Align the output of a filter on decimated FPGA traces with the FPGA traces.
+
+    `results` are calculated on FPGA traces of the given length that
+    were decimated by slow_filter_range, and results[:, m] belongs to
+    the decimated point m + offset. Returns float arrays of shape
+    (N, length) where each decimated point covers slow_filter_range
+    FPGA cycles; points that are not calculated are NaN.
+    """
+    n = length // slow_filter_range
+    out = _expand(_align(results, n, offset), slow_filter_range)
+    if out.shape[1] < length:
+        out = np.concatenate(
+            [out, np.full((len(out), length - out.shape[1]), np.nan)], axis=1
+        )
+    return out
+
+
+# Measured on data from a 500 MHz module with CFD off: the fast filter
+# (calculated with `calculate_filter`) crosses the threshold 7 FPGA
+# cycles before the trigger position of the trace (TraceDelay),
+# independent of FastLength. The difference is the latency of the
+# trigger logic on the FPGA. The threshold for `calculate_filter` is
+# FastThresh/FastLength (TRIGGER_THRESHOLD in ADC units), since the
+# filter is normalised by L.
+FAST_TRIGGER_LATENCY = 7  # FPGA cycles
+
+
+def expected_trigger_index(trace_delay: int, cfd: bool = False) -> int:
+    """Sample index in a raw trace (2 ns samples) where we expect the trigger.
+
+    A trace is captured so that the trigger that started it is TraceDelay
+    FPGA cycles after the first sample (manual section 4.2.3.9, "Capture
+    Timing of List Mode Data Values", page 77). Which trigger that is depends
+    on the settings:
+
+    - CFD off: the fast trigger (ftrig_loc for local triggers). Our
+      fast filter (`calculate_filter`, `compute_fast_trigger_validation`)
+      crosses the threshold `FAST_TRIGGER_LATENCY` FPGA cycles earlier,
+      this function returns that sample.
+    - CFD on: the CFD trigger (cfdtrig). This function returns
+      5*TraceDelay, the position of the CFD trigger. On our data the
+      zero crossing of `calculate_CFD` (minus CFD_fraction) was 31
+      samples earlier for FastLength=2, and spread out between 17 and 40
+      samples earlier for FastLength=10; this is not understood yet.
+
+    For global or validation triggers (e.g. FTRIGSEL set in
+    ChanCSRa) the trace is aligned to the external trigger instead, and
+    the pulse can be anywhere in the trace.
+
+    Parameters
+    ----------
+    trace_delay
+        TraceDelay in FPGA cycles (PAFlength - TriggerDelay)
+    cfd
+        True if the CFD was enabled (ChanCSRa bit CFDMODE)
+
+    Returns
+    -------
+    int
+        Sample index (2 ns samples) in the raw trace
+    """
+    trace_delay = int(trace_delay)
+    if cfd:
+        return 5 * trace_delay
+    return 5 * (trace_delay - FAST_TRIGGER_LATENCY)
+
+
 @ensure_2d_array
 def convert_trace_to_FPGA(traces: np.ndarray, filter_range: int = 0):
     """Convert ADC traces to FPGA clock rate representation.
@@ -219,7 +331,7 @@ def calculate_CFD(
     D=5,
     L=1,
     Nbkgd=10,
-    FF_delay=0,
+    FF_delay=None,
     CFD_delay=0,
 ):
     """Calculate Constant Fraction Discriminator (CFD) traces.
@@ -233,7 +345,9 @@ def calculate_CFD(
     traces : np.ndarray
         Input trace data, shape (N, M) for N traces of M samples.
     t : np.ndarray, optional
-        Time axis for traces. If None, creates linear time axis in nanoseconds.
+        Time axis for traces (one value per sample). If None, creates a
+        linear time axis in nanoseconds (2 ns per sample). The CFD times
+        are returned in the units of this axis.
     CFD_threshold : float, optional
         CFD threshold for zero-crossing detection. If None (default), any
         value above 0 passes.
@@ -254,17 +368,27 @@ def calculate_CFD(
         CFD length parameter (FPGA constant).
     Nbkgd : int, default=10
         Number of background samples for noise checking.
-    FF_delay : int, default=0
-        Fast filter delay offset.
+    FF_delay : int, optional
+        The search for the CFD trigger starts this many samples (2 ns)
+        before the fast trigger, i.e. the first sample where the fast
+        filter is above FF_threshold. The FPGA also delays the fast
+        filter before it starts the search (manual section 3.3.8.1). If
+        None (default), (Lf + Gf) FPGA cycles are used, which is the
+        longest time between the start of a pulse and the fast trigger.
     CFD_delay : int, default=0
-        CFD delay offset.
+        The search for the CFD trigger starts this many samples later.
 
     Returns
     -------
     tuple[np.ndarray, np.ndarray, np.ndarray, list]
-        CFD : CFD trace data, shape (N, M-B-D-L+1)
-        cfdtime : zero-crossing time for each trace (None if not found)
-        FF : Fast filter output used in calculation
+        CFD : CFD traces, shape (N, M), aligned with the input: CFD[k]
+            is eq. 3-5 of the manual at position k, which uses the input
+            from k-B-D to k+L. The first B+D and the last L+1 points are
+            NaN.
+        cfdtime : zero-crossing time for each trace (None if not found),
+            in the units of `t`
+        FF : Fast filter output used in calculation, shape (N, M), see
+            `calculate_filter`
         IDXerr : List of trace indices with CFD errors
 
         For 1D input, CFD and FF are 1D, cfdtime is a single value and
@@ -274,6 +398,10 @@ def calculate_CFD(
     -----
     This implementation follows the PIXIE-16 manual section 3.3.8.2 (page 47).
     The algorithm is optimized for the 500 MHz ADC version.
+
+    The CFD trigger is the first zero crossing (from positive to
+    negative) after the CFD crossed CFD_threshold, where the search
+    starts at the fast trigger (see FF_delay).
     """
 
     # no threshold given: accept any value above 0
@@ -285,84 +413,80 @@ def calculate_CFD(
     traces = traces.astype(np.int64)
     NR_traces, length = traces.shape
 
-    # we are skipping the first B+D data points, so the CFD array will
-    # be shorter, adjusting the time array accordingly
     if t is None:
-        t2 = np.linspace(0, 2 * (traces.shape[1] - 1), traces.shape[1])  # in ns
-        t2 = t2[B + D :]
-    else:
-        t2 = t[B + D :]
+        t = np.linspace(0, 2 * (length - 1), length)  # in ns
 
-    # create an empty array of the correct length
-    CFD = np.zeros((NR_traces, length - B - D - L + 1))
-    cfdtime = []
     # calculate the CFD, see section 3.3.8.2, page 47 of the PIXIE
     # manual: at each position k, the sums of the L+1 points that
-    # start at k, k-B, k-D and k-D-B
+    # start at k, k-B, k-D and k-D-B. The CFD at k uses the points
+    # from k-B-D to k+L, so it can be calculated for k from B+D to
+    # length-L-1; the other points are NaN.
+    CFD = np.full((NR_traces, length), np.nan)
     n = length - L - B - D  # number of positions k
     if n > 0:
         cumulative = _cumulative_sum(traces)
         # sum of the L+1 points that start at each position
         S = cumulative[:, L + 1 :] - cumulative[:, : -(L + 1)]
-        CFD[:, :n] = w * (S[:, B + D : B + D + n] - S[:, D : D + n]) - (
+        CFD[:, B + D : B + D + n] = w * (S[:, B + D : B + D + n] - S[:, D : D + n]) - (
             S[:, B : B + n] - S[:, :n]
         )
+
+    # Lf and Gf go into fast_filter, we now want them in microseconds!
+    fast_filter = calculate_filter(traces, Lf, Gf)
+    if FF_delay is None:
+        # the fast filter crosses the threshold up to (L+G) FPGA
+        # cycles after the start of the pulse, start the search for
+        # the CFD threshold that much earlier
+        FF_delay = 5 * (int(round(Lf * 100)) + int(round(Gf * 100)))
 
     # now find the zero crossing
     low = 0
     CFDerror = 0
     IDXerr = []
-    cfdtimeIDX = []
-
-    # Lf and Gf go into fast_filter, we now want them in microseconds!
-    fast_filter = calculate_filter(traces, Lf, Gf)
+    cfdtime = []
     for i, (CFDtrace, FFtrace) in enumerate(zip(CFD, fast_filter)):
-        FFtrace = FFtrace[FF_delay:]
-        CFDtrace = CFDtrace[CFD_delay:]
-
-        # check that the first N points of the fast filter (noise) is below threshold
-        # 30 is an arbitrary number here, but the PIXIE should always record some noise first
-        if (
-            FFtrace[:Nbkgd].max() > FF_threshold
-            or CFDtrace[:Nbkgd].max() > CFD_threshold
+        # check that the first Nbkgd points of the filters (noise) are
+        # below threshold. The PIXIE should always record some noise
+        # first.
+        FFvalid = FFtrace[~np.isnan(FFtrace)]
+        CFDvalid = CFDtrace[B + D : B + D + max(n, 0)]
+        if (FFvalid[:Nbkgd].size and FFvalid[:Nbkgd].max() > FF_threshold) or (
+            CFDvalid[:Nbkgd].size and CFDvalid[:Nbkgd].max() > CFD_threshold
         ):
-            # print('Warning: CFD analysis theshold too low?', CFDtrace[:Nbkgd].max(),i)
             low += 1
 
-        # all zero crossings from poitive to negative
-        zero_crossings = np.where(np.diff(np.signbit(CFDtrace).astype(int)) > 0)[0]
-        if zero_crossings.size == 0:
-            CFDerror += 1
-            cfdtime.append(None)
-            IDXerr.append(i)
-            continue
-
-        # find first index where the CFD trace is above the threshold
         try:
-            FF_trigger_index = np.where(FFtrace >= FF_threshold)[0][0]
+            # first index where the fast filter is above threshold
+            FF_trigger_index = np.flatnonzero(FFtrace >= FF_threshold)[0]
+            # all points where the CFD crosses the threshold upwards
+            # and all zero crossings from positive to negative, only
+            # in the range where the CFD is defined
             CFD_trigger_index = (
-                np.where(np.diff(CFDtrace >= CFD_threshold).astype(int) > 0)[0] + 1
+                np.flatnonzero(np.diff((CFDvalid >= CFD_threshold).astype(int)) > 0)
+                + 1
+                + B
+                + D
             )
-            CFD_trigger_index = CFD_trigger_index[CFD_trigger_index > FF_trigger_index][
-                0
-            ]
+            zero_crossings = (
+                np.flatnonzero(np.diff(np.signbit(CFDvalid).astype(int)) > 0) + B + D
+            )
+            # the search for the CFD trigger starts FF_delay samples
+            # before the fast trigger (CFD_delay samples later)
+            start = FF_trigger_index - FF_delay + CFD_delay
+            CFD_trigger_index = CFD_trigger_index[CFD_trigger_index > start][0]
             left = zero_crossings[zero_crossings > CFD_trigger_index][0]
-            right = left + 1
-            zer = t2[left] + CFDtrace[left] * (t2[right] - t2[left]) / (
-                CFDtrace[left] - CFDtrace[right]
-            )
         except IndexError:
             CFDerror += 1
             cfdtime.append(None)
             IDXerr.append(i)
             continue
 
+        right = left + 1
+        zer = t[left] + CFDtrace[left] * (t[right] - t[left]) / (
+            CFDtrace[left] - CFDtrace[right]
+        )
         cfdtime.append(zer)
-        cfdtimeIDX.append(i)
     cfdtime = np.array(cfdtime)
-
-    # print("Calculated CFD errors = ", CFDerror)
-    # print("Events with noise above fast filter threshold = ", low)
 
     return CFD, cfdtime, fast_filter, IDXerr
 
@@ -431,9 +555,12 @@ def calculate_filter(traces, L=0.02, G=0.02, filter_range=0):
     Returns
     -------
     np.ndarray
-        Filtered traces, expanded back to 2 ns time steps, with shape
-        (N, M - (2*L + G - 1)*5*2**filter_range) where L and G are in
-        units of 2**filter_range FPGA cycles.
+        Filtered traces, expanded back to 2 ns time steps, with the same
+        shape (N, M) as the input and aligned with it: the filter is
+        causal (eq. 3-1 of the manual), so each output point is placed
+        at the last input point that it uses. The first
+        (2*L + G - 1)*5*2**filter_range samples (L and G in units of
+        2**filter_range FPGA cycles) cannot be calculated and are NaN.
         The output is normalised by L (in FPGA cycles), so that a step of
         height h in the raw trace results in a plateau of 5*h independent
         of filter_range.
@@ -453,6 +580,7 @@ def calculate_filter(traces, L=0.02, G=0.02, filter_range=0):
     # import traces, structure into 2D array
     traces = traces.astype(np.int64)
     NR_traces, length = traces.shape
+    input_length = length
     assert length % 5 == 0, "Filter trace length needs to be a multiple of 5"
 
     # convert microseconds to FPGA clock cycles:
@@ -483,14 +611,15 @@ def calculate_filter(traces, L=0.02, G=0.02, filter_range=0):
     S1, _, S3 = _three_sums(traces, L, G)
     result = (S3 - S1).astype(np.float64)
 
-    # scale to 2 ns timesteps: each decimated point covers
-    # 5*2**filter_range samples
-    result = np.repeat(result, 5 * decimation, axis=1)
     # normalise by L in FPGA cycles, so that the amplitude does not
     # depend on filter_range
-    result = result / (L * decimation)
-
-    return result
+    result /= L * decimation
+    # scale to 2 ns timesteps: each decimated point covers
+    # 5*2**filter_range samples
+    group = 5 * decimation
+    result = _expand(result, group)
+    # the decimated output j uses the decimated input up to j+2L+G-1
+    return _align(result, input_length, (2 * L + G - 1) * group)
 
 
 @ensure_2d_array
@@ -522,18 +651,19 @@ def compute_fast_trigger_validation(
     dict
         Dictionary with the following keys:
 
-        - ``fast_triggers`` (np.ndarray): filter output at 2 ns rate
-          (repeat-expanded)
+        - ``fast_triggers`` (np.ndarray): filter output at 2 ns rate,
+          aligned with the input traces (see `calculate_filter`; the
+          first (2L+G-1)*5 samples are NaN)
         - ``trigger_indices`` (list[np.ndarray]): threshold-crossing indices
-          in the 2 ns filter output (shorter than input by (2L+G-1)*5 samples)
+          in 2 ns samples of the input traces
         - ``trigger_indices_fpga`` (list[np.ndarray]): the same triggers as
           FPGA cycles (10 ns) of the input trace, i.e. indices into
           ``convert_trace_to_FPGA(traces)``
         - ``baseline_stats`` (dict): noise estimates. ``baseline_index`` is in
           FPGA cycles of the input trace (to be used with FPGA traces, e.g.
           in compute_energy_filter), while ``first_trigger_offset`` (the
-          range used for the noise estimate) is in 2 ns samples of the
-          filter output.
+          end of the range used for the noise estimate) is in 2 ns samples
+          of the input trace.
         - ``validation_passed`` (bool)
     """
 
@@ -555,14 +685,12 @@ def compute_fast_trigger_validation(
     # Calculate fast triggers using existing function
     fast_triggers = calculate_filter(traces, L=L_us, G=G_us)
 
-    # Get trigger indices (2 ns samples of the filter output)
+    # Get trigger indices (2 ns samples, the output is aligned with
+    # the input trace)
     trigger_indices = get_fast_trigger_index(fast_triggers, threshold)
-
-    # The filter output at index i is calculated from the FPGA cycles
-    # up to (i // 5 + 2L + G - 1) of the input trace, so we convert the
-    # trigger indices to FPGA cycles of the input trace
-    filter_loss = (2 * int(round(L)) + int(round(G)) - 1) * 5  # in 2 ns samples
-    trigger_indices_fpga = [(t + filter_loss) // 5 for t in trigger_indices]
+    trigger_indices_fpga = [t // 5 for t in trigger_indices]
+    # the first sample of the filter output that is not NaN
+    filter_loss = (2 * int(round(L)) + int(round(G)) - 1) * 5
 
     # Calculate noise level up to 20 ns (10 samples) before the first trigger
     try:
@@ -572,25 +700,23 @@ def compute_fast_trigger_validation(
             "[orange3]WARNING[/] No trigger found, using the first 20% of the trace to estimate baseline",
             flush=True,
         )
-        # in 2 ns samples of the filter output
-        first_trigger_offset = int(fast_triggers.shape[1] * 0.2)
+        # in 2 ns samples
+        first_trigger_offset = filter_loss + int((length - filter_loss) * 0.2)
         # in FPGA cycles of the input trace
         default_baseline_index = int(length // 5 * 0.2)
     else:
         first_trigger_offset = first_trigger - 10
         # 20 ns (2 FPGA cycles) before the trigger, in FPGA cycles of the input
-        default_baseline_index = (first_trigger + filter_loss) // 5 - 2
+        default_baseline_index = first_trigger // 5 - 2
 
     if baseline_index is None:
         baseline_index = default_baseline_index
 
     baseline_stats = {}
-    if first_trigger_offset > 0:
-        average_noise = [r[:first_trigger_offset].std() for r in fast_triggers]
-        average_noise = np.asarray(average_noise).mean()
-
-        max_noise = [r[:first_trigger_offset].max() for r in fast_triggers]
-        max_noise = np.asarray(max_noise).max()
+    if first_trigger_offset > filter_loss:
+        noise = fast_triggers[:, filter_loss:first_trigger_offset]
+        average_noise = noise.std(axis=1).mean()
+        max_noise = noise.max()
 
         baseline_stats = {
             "baseline_index": baseline_index,
@@ -651,15 +777,34 @@ def compute_energy_filter(
 
     Returns
     -------
-    Dict containing energy filter results
+    dict
+        Dictionary with the following keys:
+
+        - ``energy_traces`` (list[dict]): one dict per trace with
+          ``result``, the energy filter in FPGA cycles, aligned with
+          ``traces_fpga`` (same length). The filter is causal: each
+          point is placed at the last FPGA cycle that it uses, and each
+          point of the decimated filter covers 2**R FPGA cycles. Points
+          that cannot be calculated from the trace are NaN (the first
+          (2L+G-1)*2**R FPGA cycles; for short traces the trace is padded
+          with the baseline, which fills those points). ``trigger_pos``
+          is the FPGA cycle in ``result`` where the energy is sampled
+          (P-1 decimated points after the decimated point of the trigger),
+          or None without a trigger. ``trace_index`` is the index of the
+          trace.
+        - ``energy_values`` (np.ndarray): the energy of each trace (0
+          without a trigger)
+        - ``baseline``, ``slow_filter_range`` and ``coefficients``
     """
 
     q = np.exp(-2 / decay_ns)
     slow_filter_range = 2**R
 
     # Check trace length and padding (exact logic from trace_analysis.py)
-    length = len(traces_fpga[0]) // slow_filter_range
+    fpga_length = len(traces_fpga[0])
+    length = fpga_length // slow_filter_range
     pad_data = False
+    pad_length = 0
 
     if length - 2 * L - G + 1 <= 0:
         print(
@@ -696,23 +841,24 @@ def compute_energy_filter(
     # Energy filter calculation (exact from trace_analysis.py)
     S1, S2, S3 = _three_sums(traces, L, G)
     results = 4 * (-c1 * S1 + c2 * S2 + c3 * S3) - baseline
+    # results[:, m] uses the (padded) decimated points up to m+2L+G-1
+    offset = 2 * L + G - 1 - pad_length
+    aligned = _align_slow(results, fpga_length, slow_filter_range, offset)
 
     energy_values = np.zeros(len(traces_fpga))
     energy_traces = []
-    for i, result in enumerate(results):
-        # Calculate trigger position in new time units
+    for i, (result, aligned_result) in enumerate(zip(results, aligned)):
         trigger_pos = None
         if len(trigger_indices[i]):
-            trigger_pos = (
-                int(trigger_indices[i][0]) // slow_filter_range - 2 * L - G + P
-            )
-            if pad_data:
-                trigger_pos += pad_length
-            if 0 <= trigger_pos < len(result):
-                energy_values[i] = result[trigger_pos]
+            # the energy is sampled at the decimated point P-1 after
+            # the decimated point of the trigger
+            index = int(trigger_indices[i][0]) // slow_filter_range + P - 1
+            trigger_pos = index * slow_filter_range
+            if 0 <= index - offset < len(result):
+                energy_values[i] = result[index - offset]
 
         energy_traces.append(
-            {"result": result, "trigger_pos": trigger_pos, "trace_index": i}
+            {"result": aligned_result, "trigger_pos": trigger_pos, "trace_index": i}
         )
 
     return {
@@ -745,12 +891,18 @@ def compute_three_sums(traces_fpga, R, L, G, baseline_index=50):
 
     Returns
     -------
-    Dict containing S1, S2, S3 traces for each input trace
+    dict
+        ``three_sums_results``: one dict per trace with the trailing
+        (S1), gap (S2) and leading (S3) sums. They are aligned with
+        ``traces_fpga`` (same length, in FPGA cycles) like the energy
+        filter in `compute_energy_filter`: each value is placed at the
+        last FPGA cycle of S3, NaN where it cannot be calculated.
     """
     slow_filter_range = 2**R
 
     # Check trace length and padding
-    length = len(traces_fpga[0]) // slow_filter_range
+    fpga_length = len(traces_fpga[0])
+    length = fpga_length // slow_filter_range
     pad_data = False
     pad_length = 0
 
@@ -771,8 +923,12 @@ def compute_three_sums(traces_fpga, R, L, G, baseline_index=50):
     if pad_data:
         traces = _pad(traces, pad_length, int(baseline_pad))
 
-    # Raw sums (not weighted) at each position
-    S1, S2, S3 = (S.astype(np.float64) for S in _three_sums(traces, L, G))
+    # Raw sums (not weighted) at each position, aligned with the trace
+    offset = 2 * L + G - 1 - pad_length
+    S1, S2, S3 = (
+        _align_slow(S, fpga_length, slow_filter_range, offset)
+        for S in _three_sums(traces, L, G)
+    )
 
     three_sums_results = [
         {

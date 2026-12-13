@@ -406,12 +406,7 @@ def CFD(
         D=D[0],
         L=L[0],
         Nbkgd=10,
-        FF_delay=20,
-        CFD_delay=0,
     )
-
-    Tcfd = T[B[0] + D[0] : traces.shape[1] - L[0] + 1]
-    Tff = T[0 : FF.shape[1]]
 
     ax_orig = ax
     if ax_orig is None:
@@ -420,13 +415,13 @@ def CFD(
         if "trace" in plot_options:
             ax.plot(T, t, label="Trace", lw=0.2)
         if "CFD" in plot_options:
-            ax.plot(Tcfd, c, label="CFD", lw=0.2)
+            ax.plot(T, c, label="CFD", lw=0.2)
             ax.plot([T[0], T[-1]], [CFDth, CFDth], label="CFD Threshold", lw=0.2)
             # traces without a CFD zero crossing have cfdtime None
             if ct is not None:
                 ax.plot(ct, 0, ".", ms=1, color="k")
         if "FF" in plot_options:
-            ax.plot(Tff, f, label="Fast Filter", lw=0.2)
+            ax.plot(T, f, label="Fast Filter", lw=0.2)
             ax.plot([T[0], T[-1]], [FFth, FFth], label="FF Threshold", lw=0.2)
         ax.legend(loc="upper right", fancybox=True, shadow=True, prop={"size": 4})
 

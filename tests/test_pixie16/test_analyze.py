@@ -102,8 +102,8 @@ class TestCalculateCFD:
         CFD1, cfdtime1, FF1, IDXerr1 = pixie16.analyze.calculate_CFD(
             traces[0], **kwargs
         )
-        assert np.array_equal(CFD1, CFD2[0])
-        assert np.array_equal(FF1, FF2[0])
+        assert np.array_equal(CFD1, CFD2[0], equal_nan=True)
+        assert np.array_equal(FF1, FF2[0], equal_nan=True)
         assert cfdtime1 == cfdtime2[0]
         assert cfdtime1 is not None
         assert IDXerr1 == IDXerr2 == []
@@ -124,18 +124,21 @@ class TestCalculateFilter:
         traces = make_step_traces(N=2, M=500, start=200, baseline=100, height=10)
         out = pixie16.analyze.calculate_filter(traces, L=0.1, G=0.05)
         L, G = 10, 5
-        # output is shorter by (2L+G-1) FPGA cycles, at 2 ns per sample
-        assert out.shape == (2, 500 - (2 * L + G - 1) * 5)
+        # same length as the input, the first (2L+G-1) FPGA cycles are NaN
+        loss = (2 * L + G - 1) * 5
+        assert out.shape == (2, 500)
+        assert np.all(np.isnan(out[:, :loss]))
+        assert not np.any(np.isnan(out[:, loss:]))
         # baseline region: 0
-        assert np.all(out[:, :75] == 0)
-        # maximum: full step in the trailing sum and none in the leading sum
-        assert out.max() == pytest.approx(5 * 10)
+        assert np.all(out[:, loss:200] == 0)
+        # maximum: full step in the leading sum and none in the trailing sum
+        assert np.nanmax(out) == pytest.approx(5 * 10)
 
     def test_1D(self):
         traces = make_step_traces(N=1)
         out2 = pixie16.analyze.calculate_filter(traces, L=0.1, G=0.05)
         out1 = pixie16.analyze.calculate_filter(traces[0], L=0.1, G=0.05)
-        assert np.array_equal(out1, out2[0])
+        assert np.array_equal(out1, out2[0], equal_nan=True)
 
     @pytest.mark.parametrize("L", [0.29, 0.57, 0.07])
     def test_rounding(self, L):
@@ -143,7 +146,8 @@ class TestCalculateFilter:
         traces = make_step_traces(N=1, M=1000)
         out = pixie16.analyze.calculate_filter(traces, L=L, G=0.02)
         Lc = round(L * 100)
-        assert out.shape[1] == 1000 - (2 * Lc + 2 - 1) * 5
+        assert out.shape[1] == 1000
+        assert np.isnan(out[0]).sum() == (2 * Lc + 2 - 1) * 5
 
     def test_too_short(self):
         with pytest.raises(AssertionError):
@@ -157,16 +161,18 @@ class TestCalculateFilter:
         out = pixie16.analyze.calculate_filter(
             traces, L=0.2, G=0.08, filter_range=filter_range
         )
-        # the output is shorter by (2L+G-1) decimated steps
+        # the first (2L+G-1) decimated steps are NaN
         d = 2**filter_range
-        assert out.shape[1] == 1000 - (48 // d - 1) * 5 * d
+        assert out.shape[1] == 1000
+        assert np.isnan(out[0]).sum() == (48 // d - 1) * 5 * d
         # same plateau height
-        assert out.max() == pytest.approx(out0.max())
-        assert out.max() == pytest.approx(5 * 10)
-        # the rising edge is at the same position, within one decimated step
+        assert np.nanmax(out) == pytest.approx(np.nanmax(out0))
+        assert np.nanmax(out) == pytest.approx(5 * 10)
+        # the rising edge is at the step, within one decimated step
         rise0 = np.argmax(out0[0] > 0)
         rise = np.argmax(out[0] > 0)
-        assert abs(rise - rise0) <= 5 * 2**filter_range
+        assert rise0 == 400
+        assert 400 <= rise < 400 + 5 * d
 
 
 def make_exp_pulses(baseline, M=2000, start=1000, amplitude=500, decay_ns=500):
@@ -190,9 +196,8 @@ class TestComputeFastTriggerValidation:
     def test_trigger_indices_fpga(self):
         result = self.run(make_exp_pulses(100))
         assert result["validation_passed"]
-        loss = (2 * self.L + self.G - 1) * 5
         for raw, fpga in zip(result["trigger_indices"], result["trigger_indices_fpga"]):
-            assert np.array_equal(fpga, (raw + loss) // 5)
+            assert np.array_equal(fpga, raw // 5)
             # trigger within a few FPGA cycles of the pulse start
             assert self.start // 5 <= fpga[0] <= self.start // 5 + 3
 
@@ -299,3 +304,143 @@ class TestConvertTraceToFPGA:
             N = 100
             input = np.arange(N)
             out = pixie16.analyze.convert_trace_to_FPGA(input, filter_range=-1)
+
+
+class TestAlignment:
+    """All trace-like outputs have the length of the input and are aligned with it.
+
+    The references below calculate each output point directly from the
+    equations in the manual (eq. 3-1 and 3-5), at the input sample that
+    it belongs to.
+    """
+
+    M = 500  # 1 us of 2 ns samples
+    trace_delay = 40  # 0.4 us in FPGA cycles
+    start = 5 * trace_delay  # pulse at the trigger position
+
+    def traces(self):
+        rng = np.random.default_rng(0)
+        n = np.arange(self.M)
+        pulse = np.where(n >= self.start, 800 * np.exp(-(n - self.start) / 100), 0)
+        return (100 + pulse + rng.normal(0, 2, (3, self.M))).round().astype(np.int64)
+
+    @pytest.mark.parametrize("filter_range", [0, 1, 2])
+    @pytest.mark.parametrize("L, G", [(2, 2), (10, 5), (4, 1)])
+    def test_filter_matches_equation(self, L, G, filter_range):
+        """Eq. 3-1 on the decimated trace, at the last sample that it uses."""
+        traces = self.traces()
+        d = 2**filter_range
+        out = pixie16.analyze.calculate_filter(
+            traces, L=L * d * 0.01, G=G * d * 0.01, filter_range=filter_range
+        )
+        assert out.shape == traces.shape
+        group = 5 * d
+        decimated = traces.reshape(len(traces), -1, group).sum(axis=2)
+        for i in range(self.M):
+            k = i // group  # decimated point of sample i
+            if k < 2 * L + G - 1:
+                assert np.all(np.isnan(out[:, i]))
+                continue
+            lead = decimated[:, k - L + 1 : k + 1].sum(axis=1)
+            trail = decimated[:, k - 2 * L - G + 1 : k - L - G + 1].sum(axis=1)
+            assert out[:, i] == pytest.approx((lead - trail) / (L * d))
+
+    @pytest.mark.parametrize("w, B, D, L", [(1, 5, 5, 1), (0.5, 3, 4, 2)])
+    def test_CFD_matches_equation(self, w, B, D, L):
+        """Eq. 3-5 at position k uses the samples from k-B-D to k+L."""
+        traces = self.traces()
+        CFD, _, FF, _ = pixie16.analyze.calculate_CFD(traces, w=w, B=B, D=D, L=L)
+        assert CFD.shape == FF.shape == traces.shape
+
+        def S(k):
+            return traces[:, k : k + L + 1].sum(axis=1)
+
+        for k in range(self.M):
+            if k < B + D or k > self.M - L - 1:
+                assert np.all(np.isnan(CFD[:, k]))
+                continue
+            expected = w * (S(k) - S(k - B)) - (S(k - D) - S(k - D - B))
+            assert CFD[:, k] == pytest.approx(expected)
+
+    def test_CFD_time_near_pulse(self):
+        """The CFD zero crossing is a few samples after the start of the pulse."""
+        traces = self.traces()
+        _, cfdtime, _, IDXerr = pixie16.analyze.calculate_CFD(
+            traces, CFD_threshold=100, FF_threshold=100, Lf=0.02, Gf=0.02
+        )
+        assert IDXerr == []
+        for t in cfdtime:
+            # in ns, the CFD crosses zero B=5 samples after the edge
+            assert 2 * self.start <= t <= 2 * (self.start + 10)
+
+    def test_fast_trigger_at_pulse(self):
+        """The fast trigger is in the FPGA cycles just after the start of the pulse."""
+        traces = self.traces()
+        result = pixie16.analyze.compute_fast_trigger_validation(
+            traces, L=2, G=2, threshold=100
+        )
+        assert result["fast_triggers"].shape == traces.shape
+        for raw, fpga in zip(result["trigger_indices"], result["trigger_indices_fpga"]):
+            assert self.start <= raw[0] < self.start + 2 * 5
+            assert fpga[0] == raw[0] // 5
+            # the filter crosses the threshold at that sample
+            assert result["fast_triggers"][0][raw[0] - 1] < 100
+
+    def test_expected_trigger_index(self):
+        # TraceDelay 0.4 us = 40 FPGA cycles in a 1 us trace
+        assert pixie16.analyze.expected_trigger_index(40, cfd=True) == 200
+        latency = pixie16.analyze.FAST_TRIGGER_LATENCY
+        assert pixie16.analyze.expected_trigger_index(40) == 5 * (40 - latency)
+
+    @pytest.mark.parametrize("R", [0, 1, 2])
+    @pytest.mark.parametrize("L, G, P", [(5, 3, 4), (20, 10, 15), (40, 20, 30)])
+    def test_energy_filter_matches_sums(self, R, L, G, P):
+        """The energy filter and the three sums are causal, in FPGA cycles."""
+        traces_fpga = pixie16.analyze.convert_trace_to_FPGA(self.traces())
+        d = 2**R
+        trigger = self.start // 5
+        energy = pixie16.analyze.compute_energy_filter(
+            traces_fpga,
+            R=R,
+            L=L,
+            G=G,
+            P=P,
+            decay_ns=200,
+            trigger_indices=[np.array([trigger])] * 3,
+            baseline_index=trigger - 2,
+        )
+        sums = pixie16.analyze.compute_three_sums(traces_fpga, R, L, G)
+        c = energy["coefficients"]
+        decimated = traces_fpga.reshape(3, -1, d).sum(axis=2)
+        pad = 0
+        n = decimated.shape[1]
+        if n - 2 * L - G + 1 <= 0:
+            pad = 2 * (L + G)
+        elif n - 2 * L - G + 1 <= 20:
+            pad = L + G
+        for i, (e, s) in enumerate(
+            zip(energy["energy_traces"], sums["three_sums_results"])
+        ):
+            result = e["result"]
+            assert len(result) == traces_fpga.shape[1]
+            for name in ["S1", "S2", "S3"]:
+                assert len(s[name]) == traces_fpga.shape[1]
+            for j in range(traces_fpga.shape[1]):
+                k = j // d  # decimated point
+                if k < 2 * L + G - 1 - pad or k >= n:
+                    assert np.isnan(result[j])
+                    assert np.isnan(s["S3"][j])
+                    continue
+                if pad or k < 2 * L + G - 1:
+                    # calculated with the baseline padding
+                    continue
+                S1 = decimated[i, k - 2 * L - G + 1 : k - L - G + 1].sum()
+                S2 = decimated[i, k - L - G + 1 : k - L + 1].sum()
+                S3 = decimated[i, k - L + 1 : k + 1].sum()
+                assert (s["S1"][j], s["S2"][j], s["S3"][j]) == (S1, S2, S3)
+                expected = 4 * (-c["c1"] * S1 + c["c2"] * S2 + c["c3"] * S3)
+                assert result[j] == pytest.approx(expected - energy["baseline"])
+            # the energy is sampled P-1 energy steps after the trigger
+            assert e["trigger_pos"] == (trigger // d + P - 1) * d
+            if e["trigger_pos"] < len(result):
+                assert energy["energy_values"][i] == result[e["trigger_pos"]]

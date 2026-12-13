@@ -467,7 +467,7 @@ Steps 1-2 fire for every event regardless. Steps 3-6 only fire when there's a re
 
 1. **Remote desktop detection** — auto-detects NoMachine/NX sessions, slows update timers from 100ms to 500ms to reduce network load
 2. **Per-channel polarity dialog** — accessible via "Polarity" button on Raw Traces, allows independent inversion per channel (separate from hardware Polarity param)
-3. **Offset correction** — `enable_offset_correction` flag in traces_plotter applies computed offsets based on L/G to align traces
+3. **Aligned filter traces** — the fast filter, CFD and energy filter from `pixie16.analyze` have the length of the raw trace and are aligned with it (NaN where they cannot be calculated), so they are plotted on the time axis of the raw trace without offsets
 4. **Dummy mode** — if SDK import fails, scope runs with simulated data for UI development/testing
 5. **Sampling period** — hardcoded to 2.0ns (500MHz module). Would need changing for 250MHz (4ns) or 100MHz (10ns) modules
 6. **Persistence image always log scale** — not user-selectable, forced in `get_image_data()`

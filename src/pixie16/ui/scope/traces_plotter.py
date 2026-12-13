@@ -42,8 +42,6 @@ from ...analyze import (
     compute_energy_filter,
     convert_trace_to_FPGA,
     calculate_CFD,
-    calculate_filter,
-    get_fast_trigger_index,
 )
 from .traces_replay import TraceReplayWidget, StoredTrace
 from .coincidence_logic_tab import CoincidenceLogicTab
@@ -138,8 +136,6 @@ class TracesPlotter(QWidget):
         self.peak_sample_points = {ch: {} for ch in self.channels}
 
         # Software offset correction based on L and G parameters
-        self.enable_offset_correction = True
-        self.offset_corrections = {}  # Cache computed offsets
 
         # Add parameter display labels
         self.parameter_info_label = None
@@ -355,7 +351,7 @@ class TracesPlotter(QWidget):
             baseline_samples = max(20, int(len(raw_trace) * 0.2))
             baseline_samples = min(baseline_samples, len(raw_trace) // 3)
 
-            baseline = np.mean(raw_trace[:baseline_samples])
+            baseline = np.nanmean(raw_trace[:baseline_samples])
             baseline_noise = np.std(raw_trace[:baseline_samples])
 
             # Leading edge trigger: baseline + small multiple of noise (typically 2-5 sigma)
@@ -389,7 +385,7 @@ class TracesPlotter(QWidget):
                     if i + 5 < len(raw_trace):
                         next_few = raw_trace[i : i + 5]
                         if (
-                            np.mean(next_few) > leading_edge_threshold
+                            np.nanmean(next_few) > leading_edge_threshold
                         ):  # Confirm it stays up
                             trigger_indices.append(
                                 i + 1
@@ -749,19 +745,21 @@ class TracesPlotter(QWidget):
                                 )
                                 if energy_signal is not None:
                                     # Apply same scaling as used in plotting
-                                    raw_amplitude = np.max(latest_trace) - np.min(
+                                    raw_amplitude = np.nanmax(latest_trace) - np.nanmin(
                                         latest_trace
                                     )
-                                    if np.max(energy_signal) > np.min(energy_signal):
-                                        signal_amplitude = np.max(
+                                    if np.nanmax(energy_signal) > np.nanmin(
+                                        energy_signal
+                                    ):
+                                        signal_amplitude = np.nanmax(
                                             energy_signal
-                                        ) - np.min(energy_signal)
+                                        ) - np.nanmin(energy_signal)
                                         scale_factor = (
                                             2 * raw_amplitude
                                         ) / signal_amplitude
                                         energy_signal = (
-                                            energy_signal - np.min(energy_signal)
-                                        ) * scale_factor + np.min(latest_trace)
+                                            energy_signal - np.nanmin(energy_signal)
+                                        ) * scale_factor + np.nanmin(latest_trace)
 
                                     for peak_idx in peak_indices:
                                         if 0 <= peak_idx < len(energy_signal):
@@ -889,14 +887,20 @@ class TracesPlotter(QWidget):
             print(f"Persistence histogram mode enabled for channel {selected_channel}")
 
     def calculate_trace_baseline(self, trace):
+        # the filters are NaN where they cannot be calculated: use the
+        # first points that are defined
+        trace = np.asarray(trace)
+        trace = trace[np.isfinite(trace)]
+        if len(trace) == 0:
+            return 0.0
         if len(trace) < 20:
-            return np.mean(trace)
+            return np.nanmean(trace)
 
         # Use first 20% of trace, but at least 20 samples and at most 1/3 of trace
         baseline_samples = max(20, int(len(trace) * 0.2))
         baseline_samples = min(baseline_samples, len(trace) // 3)
 
-        return np.mean(trace[:baseline_samples])
+        return np.nanmean(trace[:baseline_samples])
 
     def normalize_trace_to_zero_baseline(self, trace, trace_type="raw"):
         if len(trace) == 0:
@@ -904,44 +908,6 @@ class TracesPlotter(QWidget):
 
         baseline = self.calculate_trace_baseline(trace)
         return trace - baseline
-
-    def apply_time_correction(self, time_axis, trace_type, L=None, G=None):
-        if (
-            not self.enable_offset_correction
-            or time_axis is None
-            or len(time_axis) <= 1
-        ):
-            return time_axis
-
-        # Get L/G parameters with defaults
-        # CFD is derived from fast trigger, so use fast trigger L/G
-        param_prefix = "fast" if trace_type == "cfd" else trace_type.split("_")[0]
-        if L is None:
-            L = self.hardware_params.get(f"{param_prefix}_L", 0)
-        if G is None:
-            G = self.hardware_params.get(f"{param_prefix}_G", 0)
-
-        # Check cache
-        cache_key = f"{trace_type}_{L}_{G}"
-        if cache_key not in self.offset_corrections:
-            # Calculate offset based on trace type
-            # Note: energy_filter is NOT in this map — its data alignment (alignment_offset
-            # in _plot_single_trace) already positions the curve correctly. Adding a time
-            # correction here would double-shift the curve left.
-            cfd_w = self.hardware_params.get("CFD_delay", 5)
-            offset_map = {
-                "fast_trigger": (L + G // 2) * 5,  # FPGA to raw sample conversion
-                "cfd": (L + G // 2 + cfd_w) * 5,  # Fast trigger delay + CFD delay
-            }
-            self.offset_corrections[cache_key] = offset_map.get(trace_type, 0)
-
-        offset_samples = self.offset_corrections[cache_key]
-        if offset_samples == 0:
-            return time_axis
-
-        # Apply time correction
-        time_step = time_axis[1] - time_axis[0]
-        return time_axis - (offset_samples * time_step)
 
     def _update_curve_names(self):
         try:
@@ -1227,7 +1193,7 @@ class TracesPlotter(QWidget):
                         self.timestamp_overflow_count[channel] = 0
 
             if len(trace_data) > 10:
-                amplitude = np.max(trace_data) - np.min(trace_data)
+                amplitude = np.nanmax(trace_data) - np.nanmin(trace_data)
 
                 if amplitude >= self.amplitude_threshold:
                     # Store in original buffer with overflow tracking
@@ -1642,50 +1608,20 @@ class TracesPlotter(QWidget):
         if not self.channel_polarity.get(channel, True):
             working_trace = -working_trace
 
-        # Compute fast trigger position on the raw trace (replaces leading edge marker)
-        # Pick the trigger closest to trace center — hardware places the pulse there
-        # via trace delay, so noise crossings far from center are spurious.
+        # Fast trigger on the raw trace. Pick the trigger closest to the
+        # trace center: the hardware places the pulse there via the trace
+        # delay, so noise crossings far from the center are spurious.
         try:
-            # Pass raw trace — calculate_filter handles FPGA conversion internally.
-            fast_result = compute_fast_trigger_validation(
-                working_trace[np.newaxis, :],
-                L=self.hardware_params["fast_L"],
-                G=self.hardware_params["fast_G"],
-                threshold=self.hardware_params["fast_threshold"],
+            _, trig_idx = self._fast_trigger(working_trace)
+            self._store_trigger_info(
+                channel, [] if trig_idx is None else [trig_idx], "main_trigger"
             )
-            if (
-                fast_result["validation_passed"]
-                and len(fast_result["trigger_indices"]) > 0
-                and len(fast_result["trigger_indices"][0]) > 0
-            ):
-                all_triggers = fast_result["trigger_indices"][0]
-                fast_L = self.hardware_params["fast_L"]
-                fast_G = self.hardware_params["fast_G"]
-
-                # Trigger indices are in the 2 ns filter output, which is
-                # (2L+G-1)*5 raw samples shorter than the input trace (the
-                # trapezoidal convolution consumes 2L+G-1 FPGA samples from
-                # the front, each spanning 5 raw samples).
-                filter_loss = (2 * fast_L + fast_G - 1) * 5  # raw samples
-                group_delay = (fast_L + fast_G // 2) * 5  # raw samples
-
-                # Pick the trigger closest to center of the filter output
-                filter_center = len(fast_result["fast_triggers"][0]) // 2
-                trig_idx = min(all_triggers, key=lambda t: abs(t - filter_center))
-
-                # Map to raw-trace position: add filter_loss (offset to
-                # original trace), subtract group_delay (rising-edge correction)
-                fast_trigger_raw_pos = trig_idx + filter_loss - group_delay
-                self._store_trigger_info(
-                    channel, [fast_trigger_raw_pos], "main_trigger"
-                )
-            else:
-                self._store_trigger_info(channel, [], "main_trigger")
         except Exception as e:
             print(f"Error calculating fast trigger for channel {channel}: {e}")
             self._store_trigger_info(channel, [], "main_trigger")
 
-        # Plot enabled traces with proper scaling
+        # Plot enabled traces with proper scaling. All filters are
+        # aligned with the raw trace (NaN where they cannot be calculated).
         for trace_type, enabled in self.trace_types.items():
             if not enabled:
                 continue
@@ -1693,208 +1629,31 @@ class TracesPlotter(QWidget):
             try:
                 if trace_type == "raw":
                     signal = working_trace
-                elif trace_type == "fast_trigger":
-                    # Fast trigger filter: narrow trapezoidal shape using fast_L/fast_G
-                    # (NOT the slow/energy filter — that uses energy_L/energy_G/energy_R)
-                    fast_result = compute_fast_trigger_validation(
-                        working_trace[np.newaxis, :],
-                        L=self.hardware_params["fast_L"],
-                        G=self.hardware_params["fast_G"],
-                        threshold=self.hardware_params["fast_threshold"],
+                elif trace_type in ("fast_trigger", "cfd"):
+                    signal = self.compute_hardware_traces(
+                        trace_type, latest_trace, channel
                     )
-
-                    if (
-                        fast_result["validation_passed"]
-                        and fast_result["fast_triggers"] is not None
-                    ):
-                        signal = fast_result["fast_triggers"][0]
-                    else:
-                        continue  # Skip if computation failed
-                elif trace_type == "cfd":
-                    # Compute CFD using polarity-corrected trace
-                    fast_result = compute_fast_trigger_validation(
-                        working_trace[np.newaxis, :],
-                        L=self.hardware_params["fast_L"],
-                        G=self.hardware_params["fast_G"],
-                        threshold=self.hardware_params["fast_threshold"],
-                    )
-
-                    if (
-                        fast_result["validation_passed"]
-                        and fast_result["fast_triggers"] is not None
-                    ):
-                        # Use fast trigger as input to CFD
-                        fast_trace = fast_result["fast_triggers"][0]
-
-                        cfd_B = self.hardware_params.get("CFD_B", 5)
-                        cfd_D = self.hardware_params.get("CFD_D", 5)
-                        cfd_w = self.hardware_params.get("CFD_delay", 5)
-
-                        # Calculate CFD with hardware parameters
-                        cfd_result, _, _, _ = calculate_CFD(
-                            fast_trace[np.newaxis, :],  # CFD expects 2D array
-                            CFD_threshold=self.hardware_params.get("CFD_threshold", 50),
-                            w=cfd_w,
-                            B=cfd_B,
-                            D=cfd_D,
-                            FF_threshold=self.hardware_params.get("FF_threshold", 100),
-                        )
-
-                        if cfd_result is not None and len(cfd_result) > 0:
-                            signal = cfd_result[0]  # Extract first trace
-                        else:
-                            continue  # Skip if CFD computation failed
-                    else:
-                        continue  # Skip if fast trigger computation failed
+                    if signal is None:
+                        continue
                 elif trace_type == "energy_filter":
-                    # Slow/energy filter: broad trapezoidal shape using energy_L/energy_G/energy_R
-                    # (NOT the fast trigger filter — that uses fast_L/fast_G)
-                    fast_result = compute_fast_trigger_validation(
-                        working_trace[np.newaxis, :],
-                        L=self.hardware_params["fast_L"],
-                        G=self.hardware_params["fast_G"],
-                        threshold=self.hardware_params["fast_threshold"],
+                    energy = self._energy_filter(working_trace)
+                    if energy is None:
+                        continue
+                    signal, trigger, peak_sample = energy
+                    if trigger is not None and peak_sample is not None:
+                        energy_trigger_points = [trigger]
+                        peak_sample_points = (
+                            [peak_sample] if peak_sample < target_length else []
+                        )
+                    else:
+                        energy_trigger_points = []
+                        peak_sample_points = []
+                    self._store_trigger_info(
+                        channel,
+                        energy_trigger_points,
+                        "energy_filter",
+                        peak_sample_points,
                     )
-
-                    if fast_result["validation_passed"]:
-                        # compute_energy_filter expects FPGA traces and trigger
-                        # indices in the FPGA coordinate system.
-                        traces_fpga = convert_trace_to_FPGA(
-                            working_trace[np.newaxis, :]
-                        )
-                        fast_L = self.hardware_params["fast_L"]
-                        fast_G = self.hardware_params["fast_G"]
-                        filter_loss = (2 * fast_L + fast_G - 1) * 5
-                        trigger_indices_fpga = [
-                            (idx + filter_loss) // 5
-                            for idx in fast_result["trigger_indices"]
-                        ]
-                        energy_result = compute_energy_filter(
-                            traces_fpga,
-                            R=self.hardware_params["energy_R"],
-                            L=self.hardware_params["energy_L"],
-                            G=self.hardware_params["energy_G"],
-                            P=self.hardware_params["energy_P"],
-                            decay_ns=self.hardware_params["decay_ns"],
-                            trigger_indices=trigger_indices_fpga,
-                            baseline_index=fast_result["baseline_stats"][
-                                "baseline_index"
-                            ],
-                        )
-
-                        if energy_result["energy_traces"]:
-                            energy_trace = energy_result["energy_traces"][0]["result"]
-                            trigger_pos = energy_result["energy_traces"][0][
-                                "trigger_pos"
-                            ]
-
-                            slow_filter_range = 2 ** self.hardware_params["energy_R"]
-                            samples_per_energy_cycle = slow_filter_range * 5
-
-                            # Expand energy trace to raw sample timing
-                            energy_expanded = np.repeat(
-                                energy_trace, samples_per_energy_cycle
-                            )
-
-                            # Calculate proper trigger alignment
-                            fast_trigger_indices = fast_result["trigger_indices"]
-                            if (
-                                len(fast_trigger_indices) > 0
-                                and len(fast_trigger_indices[0]) > 0
-                            ):
-                                # Trigger indices are in 2 ns filter output coords.
-                                all_triggers = fast_trigger_indices[0]
-                                filter_loss = (2 * fast_L + fast_G - 1) * 5
-                                group_delay = (fast_L + fast_G // 2) * 5
-                                filter_center = (
-                                    len(fast_result["fast_triggers"][0]) // 2
-                                )
-                                trig_idx = min(
-                                    all_triggers, key=lambda t: abs(t - filter_center)
-                                )
-                                fast_trigger_raw_pos = (
-                                    trig_idx + filter_loss - group_delay
-                                )
-
-                                # Energy trigger position in raw samples
-                                if trigger_pos is not None:
-                                    energy_trigger_raw_pos = (
-                                        trigger_pos * samples_per_energy_cycle
-                                    )
-                                    alignment_offset = (
-                                        fast_trigger_raw_pos - energy_trigger_raw_pos
-                                    )
-
-                                    # Apply alignment
-                                    if alignment_offset > 0:
-                                        energy_aligned = np.concatenate(
-                                            [
-                                                np.zeros(int(alignment_offset)),
-                                                energy_expanded,
-                                            ]
-                                        )
-                                    elif alignment_offset < 0:
-                                        trim_amount = int(-alignment_offset)
-                                        energy_aligned = (
-                                            energy_expanded[trim_amount:]
-                                            if trim_amount < len(energy_expanded)
-                                            else energy_expanded
-                                        )
-                                    else:
-                                        energy_aligned = energy_expanded
-
-                                    # Calculate trigger and peak sample points in raw sample coordinates
-                                    energy_trigger_points = [
-                                        fast_trigger_raw_pos
-                                    ]  # Use fast trigger position
-
-                                    L = self.hardware_params["energy_L"]
-                                    G = self.hardware_params["energy_G"]
-                                    P = self.hardware_params["energy_P"]
-
-                                    ramp_duration = (L + G) * samples_per_energy_cycle
-                                    flat_area_start = ramp_duration
-                                    flat_area_length = P * samples_per_energy_cycle
-                                    # Position peak sample in the center of the flat top for stability
-                                    optimal_offset = flat_area_start + (
-                                        flat_area_length // 2
-                                    )
-                                    peak_sample_raw_pos = (
-                                        fast_trigger_raw_pos + optimal_offset
-                                    )
-
-                                    peak_sample_points = (
-                                        [peak_sample_raw_pos]
-                                        if peak_sample_raw_pos < target_length
-                                        else []
-                                    )
-
-                                else:
-                                    energy_aligned = energy_expanded
-                                    energy_trigger_points = []
-                                    peak_sample_points = []
-                            else:
-                                energy_aligned = energy_expanded
-                                energy_trigger_points = []
-                                peak_sample_points = []
-
-                            # Store trigger and peak sample info
-                            self._store_trigger_info(
-                                channel,
-                                energy_trigger_points,
-                                "energy_filter",
-                                peak_sample_points,
-                            )
-
-                            # Resize to match original length
-                            signal = self._resize_trace_to_match(
-                                energy_aligned, target_length, "energy_filter"
-                            )
-                        else:
-                            print(
-                                f"Energy filter calculation failed for channel {channel}"
-                            )
-                            continue  # Skip this trace type
                 else:
                     # For other trace types, skip if we don't have real hardware data
                     # Only raw traces come from hardware, other types need actual hardware traces
@@ -1902,35 +1661,6 @@ class TracesPlotter(QWidget):
 
                 # Apply baseline normalization to align all traces to zero baseline
                 signal = self.normalize_trace_to_zero_baseline(signal, trace_type)
-
-                if trace_type in ("fast_trigger", "cfd"):
-                    # The filter output is at 2 ns rate (same as raw trace)
-                    # but shorter by (2L+G-1)*5 samples at the start.
-                    # Place it at the correct offset via zero-padding.
-                    fast_L = self.hardware_params["fast_L"]
-                    fast_G = self.hardware_params["fast_G"]
-                    filter_offset = (2 * fast_L + fast_G - 1) * 5  # raw samples
-
-                    if trace_type == "cfd":
-                        # CFD output starts B+D samples further into the
-                        # fast trigger signal (B, D are in raw-rate units
-                        # of the fast trigger output).
-                        cfd_B = self.hardware_params.get("CFD_B", 5)
-                        cfd_D = self.hardware_params.get("CFD_D", 5)
-                        filter_offset += cfd_B + cfd_D
-
-                    padded = np.zeros(target_length)
-                    end = min(filter_offset + len(signal), target_length)
-                    if end > filter_offset:
-                        padded[filter_offset:end] = signal[: end - filter_offset]
-                    signal = padded
-
-                    corrected_time_axis = time_axis
-                else:
-                    # Apply offset correction to time axis for other trace types
-                    corrected_time_axis = self.apply_time_correction(
-                        time_axis, trace_type
-                    )
 
                 # Color coding for different trace types
                 trace_colors = {
@@ -1944,7 +1674,7 @@ class TracesPlotter(QWidget):
 
                 # Plot the trace
                 plot_widget.plot(
-                    corrected_time_axis,
+                    time_axis,
                     signal,
                     pen=pg.mkPen(color=color, width=2),
                     name=name,
@@ -1988,29 +1718,6 @@ class TracesPlotter(QWidget):
             # print(
             #     f"DEBUG: Stored {len(peak_samples)} peak sample points: {peak_samples}"
             # )
-
-    def _resize_trace_to_match(
-        self, processed_trace, target_length, trace_type="unknown"
-    ):
-        if processed_trace is None:
-            return np.zeros(target_length)
-
-        processed_trace = np.asarray(processed_trace)
-        current_length = len(processed_trace)
-
-        if current_length == target_length:
-            return processed_trace
-
-        elif current_length < target_length:
-            # Pad with zeros at the end to preserve timing alignment
-            # The traces start at the correct time, just need to extend length
-            pad_length = target_length - current_length
-            return np.concatenate([processed_trace, np.zeros(pad_length)])
-
-        else:
-            # Truncate from the end to preserve timing alignment
-            # The traces start at the correct time, just need to shorten length
-            return processed_trace[:target_length]
 
     def _add_trigger_markers(self, plot_widget, channel, time_axis):
         # Don't add markers for channels that are not displayed
@@ -2092,20 +1799,24 @@ class TracesPlotter(QWidget):
 
                 # Apply the same scaling and baseline normalization that was used in the plot
                 if trace_type == "fast_trigger":
-                    raw_amplitude = np.max(latest_trace) - np.min(latest_trace)
-                    if np.max(signal_data) > 0:
-                        scale_factor = raw_amplitude / (3 * np.max(signal_data))
+                    raw_amplitude = np.nanmax(latest_trace) - np.nanmin(latest_trace)
+                    if np.nanmax(signal_data) > 0:
+                        scale_factor = raw_amplitude / (3 * np.nanmax(signal_data))
                         signal_data = signal_data * scale_factor
                 elif trace_type == "cfd":
                     # CFD oscillates around zero, no baseline adjustment needed
                     pass
                 elif trace_type == "energy_filter":
                     # Apply same scaling as in plot, then normalize baseline
-                    raw_amplitude = np.max(latest_trace) - np.min(latest_trace)
-                    if np.max(signal_data) > np.min(signal_data):
-                        signal_amplitude = np.max(signal_data) - np.min(signal_data)
+                    raw_amplitude = np.nanmax(latest_trace) - np.nanmin(latest_trace)
+                    if np.nanmax(signal_data) > np.nanmin(signal_data):
+                        signal_amplitude = np.nanmax(signal_data) - np.nanmin(
+                            signal_data
+                        )
                         scale_factor = (2 * raw_amplitude) / signal_amplitude
-                        signal_data = (signal_data - np.min(signal_data)) * scale_factor
+                        signal_data = (
+                            signal_data - np.nanmin(signal_data)
+                        ) * scale_factor
                     # Apply baseline normalization to match plot
                     signal_data = self.normalize_trace_to_zero_baseline(
                         signal_data, trace_type
@@ -2117,7 +1828,8 @@ class TracesPlotter(QWidget):
                         signal_data, trace_type
                     )
 
-            corrected_time_axis = self.apply_time_correction(time_axis, trace_type)
+            # all traces are aligned with the raw trace
+            corrected_time_axis = time_axis
             for idx, trigger_idx in enumerate(trigger_indices):
                 if 0 <= trigger_idx < len(
                     corrected_time_axis
@@ -2181,28 +1893,23 @@ class TracesPlotter(QWidget):
             for idx, peak_idx in enumerate(peak_samples):
                 peak_idx = int(peak_idx)
                 if 0 <= peak_idx < len(time_axis) and 0 <= peak_idx < target_length:
-                    corrected_time_axis = self.apply_time_correction(
-                        time_axis, "energy_filter"
-                    )
-                    peak_time = (
-                        corrected_time_axis[peak_idx]
-                        if peak_idx < len(corrected_time_axis)
-                        else time_axis[peak_idx]
-                    )
+                    peak_time = time_axis[peak_idx]
 
                     energy_signal = self.compute_hardware_traces(
                         "energy_filter", latest_trace, channel
                     )
                     if energy_signal is not None and len(energy_signal) > peak_idx:
                         # Apply same scaling and baseline normalization as in plot
-                        raw_amplitude = np.max(latest_trace) - np.min(latest_trace)
-                        if np.max(energy_signal) > np.min(energy_signal):
-                            signal_amplitude = np.max(energy_signal) - np.min(
+                        raw_amplitude = np.nanmax(latest_trace) - np.nanmin(
+                            latest_trace
+                        )
+                        if np.nanmax(energy_signal) > np.nanmin(energy_signal):
+                            signal_amplitude = np.nanmax(energy_signal) - np.nanmin(
                                 energy_signal
                             )
                             scale_factor = (2 * raw_amplitude) / signal_amplitude
                             energy_signal = (
-                                energy_signal - np.min(energy_signal)
+                                energy_signal - np.nanmin(energy_signal)
                             ) * scale_factor
                         # Apply baseline normalization to match plot
                         energy_signal = self.normalize_trace_to_zero_baseline(
@@ -2260,27 +1967,12 @@ class TracesPlotter(QWidget):
             if not self.channel_polarity.get(channel, True):
                 working_trace = -working_trace
 
-            fast_result = compute_fast_trigger_validation(
-                working_trace[np.newaxis, :],
-                L=self.hardware_params["fast_L"],
-                G=self.hardware_params["fast_G"],
-                threshold=self.hardware_params["fast_threshold"],
-            )
-            if not fast_result["validation_passed"]:
+            # trigger in 2 ns samples of the raw trace
+            _, trig_idx = self._fast_trigger(working_trace)
+            if trig_idx is None:
                 return
-            fast_trigger_indices = fast_result["trigger_indices"]
-            if len(fast_trigger_indices) == 0 or len(fast_trigger_indices[0]) == 0:
-                return
-
-            # Trigger indices in 2 ns filter output; offset by filter_loss
             fast_L = self.hardware_params["fast_L"]
             fast_G = self.hardware_params["fast_G"]
-            filter_loss = (2 * fast_L + fast_G - 1) * 5
-            group_delay = (fast_L + fast_G // 2) * 5
-
-            all_triggers = fast_trigger_indices[0]
-            filter_center = len(fast_result["fast_triggers"][0]) // 2
-            trig_idx = min(all_triggers, key=lambda t: abs(t - filter_center))
         except Exception:
             return
 
@@ -2339,7 +2031,14 @@ class TracesPlotter(QWidget):
                 )
 
         # --- Energy filter LGL (priority — verifiable against Pixie-reported S1/S2/S3) ---
+        energy = None
         if self.trace_types.get("energy_filter", False):
+            # The sums of the energy at the peak sample
+            try:
+                energy = self._energy_filter(working_trace)
+            except Exception:
+                energy = None
+        if energy is not None and energy[2] is not None:
             energy_R = self.hardware_params["energy_R"]
             slow_filter_range = 2**energy_R
             L = self.hardware_params["energy_L"]
@@ -2350,16 +2049,15 @@ class TracesPlotter(QWidget):
             Ls = L * spc
             Gs = G * spc
 
-            # S1 starts at the trigger position (rising edge in raw coords)
-            sum_start_raw = trig_idx + filter_loss - group_delay
-
-            # Energy trace is plotted on the corrected time axis
-            energy_time_axis = self.apply_time_correction(time_axis, "energy_filter")
+            # S3 ends at the end of the energy step that contains the
+            # peak sample
+            peak_step = energy[2] // spc
+            sum_start_raw = (peak_step - 2 * L - G + 1) * spc
 
             def energy_raw_to_ns(raw_idx):
-                if 0 <= raw_idx < len(energy_time_axis):
-                    return energy_time_axis[int(raw_idx)]
-                return energy_time_axis[0] + raw_idx * time_step
+                if 0 <= raw_idx < len(time_axis):
+                    return time_axis[int(raw_idx)]
+                return time_axis[0] + raw_idx * time_step
 
             # Contiguous windows: S1[Ls] | S2[Gs] | S3[Ls]
             bounds = (
@@ -2395,10 +2093,9 @@ class TracesPlotter(QWidget):
             ft_Ls = ft_L * 5  # raw samples
             ft_Gs = ft_G * 5
 
-            # trig_idx is in 2 ns filter output coords.  The crossing's FPGA
-            # position in the original trace is (trig_idx + filter_loss) // 5.
-            # Map that back to raw: (fpga_pos) * 5.  S1 starts at k-2L-G+1.
-            fpga_cross = (trig_idx + filter_loss) // 5
+            # trig_idx is in 2 ns samples of the raw trace, the FPGA
+            # cycle of the crossing is trig_idx // 5. S1 starts at k-2L-G+1.
+            fpga_cross = trig_idx // 5
             ft_sum_start_raw = (fpga_cross - 2 * ft_L - ft_G + 1) * 5
 
             def ft_raw_to_ns(raw_idx):
@@ -2485,63 +2182,29 @@ class TracesPlotter(QWidget):
             return None  # Filter longer than trace, can't compute
 
         if trace_type == "fast_trigger":
-            fast_result = compute_fast_trigger_validation(
-                working_trace[np.newaxis, :],
-                L=self.hardware_params["fast_L"],
-                G=self.hardware_params["fast_G"],
-                threshold=self.hardware_params["fast_threshold"],
-            )
-
+            fast_result, _ = self._fast_trigger(working_trace)
             if (
                 fast_result["validation_passed"]
                 and fast_result["fast_triggers"] is not None
             ):
-                signal = fast_result["fast_triggers"][0]
-                # Output is at 2 ns rate — pad to match raw trace length
-                target_length = len(latest_trace)
-                fast_L = self.hardware_params.get("fast_L", 2)
-                fast_G = self.hardware_params.get("fast_G", 2)
-                offset = (2 * fast_L + fast_G - 1) * 5
-                padded = np.zeros(target_length)
-                end = min(offset + len(signal), target_length)
-                if end > offset:
-                    padded[offset:end] = signal[: end - offset]
-                return padded
-            else:
-                return None
+                # 2 ns samples, aligned with the raw trace
+                return fast_result["fast_triggers"][0]
+            return None
         elif trace_type == "cfd":
-            fast_result = compute_fast_trigger_validation(
+            # the CFD is calculated from the raw trace (manual eq. 3-5)
+            cfd_result, _, _, _ = calculate_CFD(
                 working_trace[np.newaxis, :],
-                L=self.hardware_params["fast_L"],
-                G=self.hardware_params["fast_G"],
-                threshold=self.hardware_params["fast_threshold"],
+                CFD_threshold=self.hardware_params.get("CFD_threshold", 50),
+                FF_threshold=self.hardware_params.get("FF_threshold", 100),
+                Lf=fast_L * 0.01,
+                Gf=fast_G * 0.01,
+                w=self.hardware_params.get("CFD_delay", 5),
+                B=self.hardware_params.get("CFD_B", 5),
+                D=self.hardware_params.get("CFD_D", 5),
             )
-
-            if (
-                fast_result["validation_passed"]
-                and fast_result["fast_triggers"] is not None
-            ):
-                fast_trace = fast_result["fast_triggers"][0]
-
-                cfd_result, cfdtime, fast_filter, cfd_errors = calculate_CFD(
-                    fast_trace[np.newaxis, :],
-                    CFD_threshold=self.hardware_params.get("CFD_threshold", 50),
-                    w=self.hardware_params.get("CFD_delay", 5),
-                    FF_threshold=self.hardware_params.get("FF_threshold", 100),
-                )
-
-                if cfd_result is not None and len(cfd_result) > 0:
-                    signal = cfd_result[0]
-                    target_length = len(latest_trace)
-                    if len(signal) != target_length:
-                        signal = self._resize_trace_to_match(
-                            signal, target_length, "cfd"
-                        )
-                    return signal
-                else:
-                    return None
-            else:
-                return None
+            if cfd_result is not None and len(cfd_result) > 0:
+                return cfd_result[0]
+            return None
         elif trace_type == "energy_filter":
             # Guard: check energy filter params fit within trace
             energy_R = self.hardware_params.get("energy_R", 1)
@@ -2552,67 +2215,66 @@ class TracesPlotter(QWidget):
             if energy_samples >= fpga_trace_len:
                 return None  # Energy filter longer than trace
 
-            fast_result = compute_fast_trigger_validation(
-                working_trace[np.newaxis, :],
-                L=self.hardware_params["fast_L"],
-                G=self.hardware_params["fast_G"],
-                threshold=self.hardware_params["fast_threshold"],
-            )
-
-            if fast_result["validation_passed"]:
-                traces_fpga = convert_trace_to_FPGA(working_trace[np.newaxis, :])
-                fast_L = self.hardware_params.get("fast_L", 2)
-                fast_G = self.hardware_params.get("fast_G", 2)
-                filter_loss = (2 * fast_L + fast_G - 1) * 5
-                trigger_indices_fpga = [
-                    (idx + filter_loss) // 5 for idx in fast_result["trigger_indices"]
-                ]
-                energy_result = compute_energy_filter(
-                    traces_fpga,
-                    R=self.hardware_params["energy_R"],
-                    L=self.hardware_params["energy_L"],
-                    G=self.hardware_params["energy_G"],
-                    P=self.hardware_params["energy_P"],
-                    decay_ns=self.hardware_params["decay_ns"],
-                    trigger_indices=trigger_indices_fpga,
-                    baseline_index=fast_result["baseline_stats"]["baseline_index"],
-                )
-
-                if energy_result["energy_traces"]:
-                    result = energy_result["energy_traces"][0]["result"]
-
-                    # One filter value per 2**R FPGA cycles (5 raw samples
-                    # each); expand to the raw sample rate.
-                    samples_per_energy_cycle = slow_filter_range * 5
-                    energy_expanded = np.repeat(result, samples_per_energy_cycle)
-
-                    # result[j] belongs to energy cycle j + 2L + G - 1. If
-                    # compute_energy_filter padded the trace, the extra
-                    # values (pad_length on each side) shift the start.
-                    n_cycles = len(traces_fpga[0]) // slow_filter_range
-                    unpadded_len = n_cycles - 2 * energy_L - energy_G + 1
-                    pad_cycles = (len(result) - unpadded_len) // 2
-                    offset = (
-                        2 * energy_L + energy_G - 1 - pad_cycles
-                    ) * samples_per_energy_cycle
-
-                    target_length = len(latest_trace)
-                    signal = np.zeros(target_length)
-                    src_start = max(0, -offset)
-                    dst_start = max(0, offset)
-                    n = min(len(energy_expanded) - src_start, target_length - dst_start)
-                    if n > 0:
-                        signal[dst_start : dst_start + n] = energy_expanded[
-                            src_start : src_start + n
-                        ]
-                    return signal
-                else:
-                    return None
-            else:
+            energy = self._energy_filter(working_trace)
+            if energy is None:
                 return None
+            return energy[0]
         else:
             # Unknown trace type - no real algorithm available
             return None
+
+    def _fast_trigger(self, working_trace):
+        """Fast filter of a (polarity corrected) raw trace and its trigger.
+
+        Returns the result of compute_fast_trigger_validation and the
+        trigger closest to the center of the trace (index in 2 ns
+        samples of the raw trace), or None if there is no trigger.
+        """
+        fast_result = compute_fast_trigger_validation(
+            working_trace[np.newaxis, :],
+            L=self.hardware_params["fast_L"],
+            G=self.hardware_params["fast_G"],
+            threshold=self.hardware_params["fast_threshold"],
+        )
+        trigger = None
+        if fast_result["validation_passed"] and len(fast_result["trigger_indices"][0]):
+            center = len(working_trace) // 2
+            trigger = int(
+                min(fast_result["trigger_indices"][0], key=lambda t: abs(t - center))
+            )
+        return fast_result, trigger
+
+    def _energy_filter(self, working_trace):
+        """Energy filter of a (polarity corrected) raw trace.
+
+        Returns the energy filter in 2 ns samples, aligned with the raw
+        trace, the fast trigger and the sample where the energy is
+        sampled (both as indices into the raw trace, or None), or None
+        if the fast trigger cannot be calculated.
+        """
+        fast_result, trigger = self._fast_trigger(working_trace)
+        if not fast_result["validation_passed"]:
+            return None
+        triggers_fpga = [np.array([] if trigger is None else [trigger // 5], dtype=int)]
+        energy_result = compute_energy_filter(
+            convert_trace_to_FPGA(working_trace[np.newaxis, :]),
+            R=self.hardware_params["energy_R"],
+            L=self.hardware_params["energy_L"],
+            G=self.hardware_params["energy_G"],
+            P=self.hardware_params["energy_P"],
+            decay_ns=self.hardware_params["decay_ns"],
+            trigger_indices=triggers_fpga,
+            baseline_index=fast_result["baseline_stats"]["baseline_index"],
+        )
+        if not energy_result["energy_traces"]:
+            return None
+        energy_trace = energy_result["energy_traces"][0]
+        # the energy filter is in FPGA cycles (5 raw samples each)
+        signal = np.repeat(energy_trace["result"], 5)
+        peak_sample = energy_trace["trigger_pos"]
+        if peak_sample is not None:
+            peak_sample *= 5
+        return signal, trigger, peak_sample
 
     def clear_data(self):
         # Clear histogram data
@@ -3058,21 +2720,21 @@ class TracesPlotter(QWidget):
 
                     # Apply amplitude scaling for visibility
                     if trace_type == "fast_trigger":
-                        raw_amplitude = np.max(trace_data) - np.min(trace_data)
-                        if np.max(signal) > 0:
-                            scale_factor = raw_amplitude / (3 * np.max(signal))
+                        raw_amplitude = np.nanmax(trace_data) - np.nanmin(trace_data)
+                        if np.nanmax(signal) > 0:
+                            scale_factor = raw_amplitude / (3 * np.nanmax(signal))
                             signal = signal * scale_factor
                     elif trace_type == "cfd":
-                        baseline = np.mean(trace_data[:100])
+                        baseline = np.nanmean(trace_data[:100])
                         signal = signal + baseline
                     elif trace_type == "energy_filter":
-                        raw_amplitude = np.max(trace_data) - np.min(trace_data)
-                        if np.max(signal) > np.min(signal):
-                            signal_amplitude = np.max(signal) - np.min(signal)
+                        raw_amplitude = np.nanmax(trace_data) - np.nanmin(trace_data)
+                        if np.nanmax(signal) > np.nanmin(signal):
+                            signal_amplitude = np.nanmax(signal) - np.nanmin(signal)
                             scale_factor = (2 * raw_amplitude) / signal_amplitude
-                            signal = (signal - np.min(signal)) * scale_factor + np.min(
-                                trace_data
-                            )
+                            signal = (
+                                signal - np.nanmin(signal)
+                            ) * scale_factor + np.nanmin(trace_data)
 
                 # Plot the trace
                 plot_widget.plot(

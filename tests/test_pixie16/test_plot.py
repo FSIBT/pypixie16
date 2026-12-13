@@ -93,8 +93,10 @@ class TestCFD:
         )
         ff = [line for line in ax.lines if line.get_label() == "Fast Filter"]
         assert len(ff) == 1
-        # filter output is shorter by (2L+G-1) FPGA cycles = 145 samples
-        assert len(ff[0].get_ydata()) == 500 - (2 * 10 + 10 - 1) * 5
+        # filter output is aligned with the trace, the first (2L+G-1)
+        # FPGA cycles = 145 samples are NaN
+        assert len(ff[0].get_ydata()) == 500
+        assert np.isnan(ff[0].get_ydata()).sum() == (2 * 10 + 10 - 1) * 5
         plt.close(fig)
 
     def test_cfd_marks_stay_with_their_trace(self):
@@ -106,7 +108,6 @@ class TestCFD:
             FF_threshold=100,
             Lf=0.1,
             Gf=0.1,
-            FF_delay=20,
             w=0.3125,
         )
         assert cfdtime[1] is None

@@ -68,7 +68,6 @@ class FastTrigger(QWidget):
         # one array of trigger positions per trace
         self.triggers = [np.array([], dtype=int) for _ in range(self.N)]
         self.triggers_fpga = [np.array([], dtype=int) for _ in range(self.N)]
-        self._fast_filter_loss = 0
         self.baseline_index = 1
         self.energy_values = np.zeros(self.N)
 
@@ -215,10 +214,10 @@ class FastTrigger(QWidget):
         result = compute_fast_trigger_validation(self.raw_data, L=L, G=G, threshold=T)
 
         if result["validation_passed"]:
+            # the fast filter and the triggers are aligned with the
+            # raw traces (2 ns samples); keep the triggers also in FPGA
+            # cycles for the energy
             self.fast_triggers = result["fast_triggers"]
-            # trigger_indices are in 2 ns filter-output coords.
-            # Store raw-rate for plotting and FPGA-rate for energy.
-            self._fast_filter_loss = (2 * L + G - 1) * 5  # raw samples
             self.triggers = result["trigger_indices"]
             self.triggers_fpga = result["trigger_indices_fpga"]
             baseline_stats = result["baseline_stats"]
@@ -413,12 +412,13 @@ class FastTrigger(QWidget):
                     result, color=self.colors[i], drawstyle="steps-mid"
                 )
 
-                if trigger_pos is not None and 0 < trigger_pos < len(result):
+                if trigger_pos is not None and 0 <= trigger_pos < len(result):
                     self.energy_plot.axes.plot(
                         trigger_pos, result[trigger_pos], "o", color=self.colors[i]
                     )
 
-            self.energy_plot.axes.set_xlabel(f"{self.slow_filter_range * 10} ns cycles")
+            # the energy filter is aligned with the traces in FPGA cycles
+            self.energy_plot.axes.set_xlabel("FPGA cycles")
             self.energy_plot.axes.set_ylabel("Energy")
             self.energy_plot.axes.set_title(f"Energy baseline {baseline:.1f}")
         self.energy_plot.canvas.draw()

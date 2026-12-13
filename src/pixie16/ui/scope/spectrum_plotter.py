@@ -411,12 +411,8 @@ class ContinuousSpectrumPlotter(QWidget):
                         self.energy_data[channel].append(float(calculated_energy))
                 return
 
-            # Convert raw-rate trigger indices to FPGA positions
-            fast_L = hardware_params["fast_L"]
-            fast_G = hardware_params["fast_G"]
-            filter_loss = (2 * fast_L + fast_G - 1) * 5
-            # first trigger of the (only) trace, as a scalar
-            trigger_index = (int(trigger_indices[0][0]) + filter_loss) // 5
+            # first trigger of the (only) trace in FPGA cycles
+            trigger_index = int(fast_result["trigger_indices_fpga"][0][0])
 
             # FPGA trace needed by compute_three_sums / compute_energy_filter
             fpga_trace = convert_trace_to_FPGA(np.array([trace]), R)
@@ -447,7 +443,10 @@ class ContinuousSpectrumPlotter(QWidget):
             fast_trigger_raw_pos = trigger_index * samples_per_energy_cycle
             peak_sample_raw_pos = fast_trigger_raw_pos + peak_sample_offset
 
+            # decimated point where S1 starts
             energy_index = int(peak_sample_raw_pos // samples_per_energy_cycle)
+            # the sums are aligned with the trace at the last point of S3
+            sums_index = (energy_index + 2 * L + G - 1) * slow_filter_range
 
             # Get three sums values
             S1 = three_sums_data["S1"]
@@ -455,24 +454,10 @@ class ContinuousSpectrumPlotter(QWidget):
             S3 = three_sums_data["S3"]
 
             # Calculate energy using trapezoidal filter formula
-            if 0 <= energy_index < len(S1):
-                # Ensure we get scalar values, not arrays
-                s1_val = (
-                    np.asscalar(S1[energy_index])
-                    if hasattr(np, "asscalar")
-                    else float(S1[energy_index])
+            if 0 <= sums_index < len(S1) and not np.isnan(S1[sums_index]):
+                calculated_energy = float(
+                    S1[sums_index] + S3[sums_index] - 2 * S2[sums_index]
                 )
-                s2_val = (
-                    np.asscalar(S2[energy_index])
-                    if hasattr(np, "asscalar")
-                    else float(S2[energy_index])
-                )
-                s3_val = (
-                    np.asscalar(S3[energy_index])
-                    if hasattr(np, "asscalar")
-                    else float(S3[energy_index])
-                )
-                calculated_energy = s1_val + s3_val - 2 * s2_val
 
                 # Add to energy data if reasonable value
                 if 0 <= calculated_energy <= self.energy_range[1]:
@@ -480,73 +465,6 @@ class ContinuousSpectrumPlotter(QWidget):
 
         except Exception as e:
             print(f"Error calculating energy from trace for channel {channel}: {e}")
-
-    def test_slow_filter_alignment(self, channel, trace, hardware_params):
-        """
-        Test slow filter alignment modes to verify energy calculation accuracy.
-
-        The energy filter is naturally 2*L bins shorter than the raw trace due to
-        the calculation windows. Current implementation aligns the filter result
-        considering the calculation window positions (effectively end-aligned).
-
-        Returns comparison of energy values with different alignment assumptions.
-        """
-        try:
-            if trace is None or len(trace) == 0:
-                return {"error": "No trace data available"}
-
-            # Import here to avoid circular imports
-            from ...analyze import convert_trace_to_FPGA, compute_energy_filter
-
-            # Get parameters
-            L = hardware_params["energy_L"]
-            G = hardware_params["energy_G"]
-            R = hardware_params["energy_R"]
-
-            # Convert to FPGA format
-            fpga_trace = convert_trace_to_FPGA(np.array([trace]), R)
-
-            # Calculate energy filter
-            energy_result = compute_energy_filter(
-                fpga_trace,
-                R=R,
-                L=L,
-                G=G,
-                P=hardware_params["energy_P"],
-                decay_ns=hardware_params["decay_ns"],
-                trigger_indices=[100],  # Fixed trigger for testing
-                baseline_index=50,
-            )
-
-            if not energy_result["energy_traces"]:
-                return {"error": "No energy filter calculated"}
-
-            energy_filter = energy_result["energy_traces"][0]["result"]
-
-            # Current alignment (as implemented): energy filter considers calculation windows
-            # The filter starts calculation at position 2*L + G - 1 in the raw trace
-            # Result[k - 2*L - G + 1] corresponds to raw trace position k
-
-            current_alignment_info = {
-                "raw_trace_length": len(trace),
-                "energy_filter_length": len(energy_filter),
-                "samples_shorter": len(trace) - len(energy_filter),
-                "expected_shorter": 2 * L,  # Should be 2*L bins shorter
-                "alignment_method": "end_aligned_with_calculation_windows",
-                "calculation_window_offset": 2 * L + G - 1,
-            }
-
-            return {
-                "alignment_analysis": current_alignment_info,
-                "energy_filter_sample": energy_filter[:10]
-                if len(energy_filter) > 0
-                else [],
-                "parameters_used": {"L": L, "G": G, "R": R},
-                "note": "Current implementation correctly aligns energy filter considering calculation windows",
-            }
-
-        except Exception as e:
-            return {"error": f"Alignment test failed: {str(e)}"}
 
     def update_display(self, force: bool = False):
         """Redraw the histograms (at most once per update_rate, unless forced)."""

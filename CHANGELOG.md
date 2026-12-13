@@ -63,8 +63,38 @@ between processes instead of lists of `Event` objects, which makes
 - `data_rate_from_file` and `data_rate_per_channel_from_file` bin by
   whole seconds with integer arithmetic, which is exact for large
   timestamps
+- The trace filters in `pixie16.analyze` return outputs with the length
+  of the input trace, aligned with it sample by sample, so they can be
+  plotted on top of the trace; points that cannot be calculated are
+  NaN. Before, the outputs were shorter and started at the first point
+  that could be calculated. The filters are causal, as on the FPGA
+  (manual eq. 3-1), so the padding is on the left:
+  - `calculate_filter` (and the fast filter of `calculate_CFD` and
+    `compute_fast_trigger_validation`): the first
+    (2L+G-1)·5·2^filter_range samples are NaN
+  - `calculate_CFD`: CFD[k] is eq. 3-5 at position k, which uses the
+    samples k-B-D to k+L; the first B+D and the last L+1 samples are NaN
+  - `compute_energy_filter` and `compute_three_sums`: in FPGA cycles,
+    with the length of the FPGA trace; each value covers 2^R FPGA
+    cycles and the first (2L+G-1)·2^R are NaN (unless a short trace
+    was padded with the baseline)
+- `compute_fast_trigger_validation` returns `trigger_indices` and
+  `baseline_stats["first_trigger_offset"]` in samples of the input
+  trace; `trigger_indices_fpga` and `baseline_index` are unchanged.
+  The `trigger_pos` of `compute_energy_filter` is the FPGA cycle of the
+  input trace where the energy is sampled; `energy_values` are
+  unchanged
+- `calculate_CFD` uses aligned indices to find the CFD trigger: the
+  search starts `FF_delay` samples before the fast trigger. The new
+  default `FF_delay=None` uses Lf+Gf FPGA cycles; the CFD time is in
+  the units of `t` (it was already in input time)
 
 ### Added
+- `pixie16.analyze.expected_trigger_index` gives the sample of a trace
+  where the trigger is, from TraceDelay and whether the CFD was on
+  (manual section 4.2.3.9, page 77). On data with the CFD off, the
+  fast filter crossed the threshold exactly 7 FPGA cycles
+  (`FAST_TRIGGER_LATENCY`) before TraceDelay, for FastLength 2 and 10
 - `pixie16.read.decode`, `decode_files` and `StreamDecoder` decode words,
   files and data that arrives in pieces into numpy arrays, a pyarrow
   Table or a DataFrame; `pixie16.read.traces` and `take_traces` extract
@@ -132,6 +162,16 @@ between processes instead of lists of `Event` objects, which makes
 - `GatherData` keeps a running count of the bytes it holds per module
   instead of adding up the sizes of all buffered pieces for each new
   piece
+- The binary browser, the scope (traces, calculated energies,
+  coincidence logic) and `plot.CFD` plot the aligned filter outputs
+  directly on the time axis of the trace and no longer shift them by
+  their own offsets. In the scope, the fast trigger marker is at the
+  threshold crossing (it was moved back by (L+G/2)·5 samples), the
+  peak sample marker and the energy L-G-L windows are where the energy
+  is sampled, and the CFD is calculated from the trace instead of from
+  the fast filter. The calculated energies are the same, except for
+  traces that are too short for the energy filter, which no longer get
+  an energy from the baseline padding beyond the end of the trace
   instead of 0.6 s
 - A task that failed once no longer turns a finished pipeline back to
   PANICKING when its error or status report arrives after the last

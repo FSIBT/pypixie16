@@ -670,14 +670,47 @@ def test_energy_filter_overlay_is_computed(scope):
 
     assert signal is not None
     assert len(signal) == n
-    # The trapezoid (rise L, gap G, in 2**R*5 raw samples per step) peaks
-    # on its flat top, right after the pulse rises
+    # The trapezoid (rise L, gap G, in 2**R*5 raw samples per step) is
+    # aligned with the trace: it peaks on its flat top, right after the
+    # pulse rises. The first 2L+G-1 steps cannot be calculated (NaN).
     params = plotter.hardware_params
     step = 2 ** params["energy_R"] * 5
-    flat_end = rise + (params["energy_L"] + params["energy_G"]) * step
-    assert np.max(signal) > 0
-    assert rise < np.argmax(signal) <= flat_end
+    L, G = params["energy_L"], params["energy_G"]
+    flat_end = rise + (L + G) * step
+    assert np.all(np.isnan(signal[: (2 * L + G - 1) * step]))
+    assert np.nanmax(signal) > 0
+    assert rise < np.nanargmax(signal) <= flat_end
     assert not hasattr(plotter, "verify_energy_calculation")
+
+
+def test_fast_trigger_and_cfd_overlays_are_aligned(scope):
+    """The fast filter and the CFD have the trace length and line up with it."""
+    import numpy as np
+
+    plotter = scope.spectrum_tab
+    n = 2000
+    t = np.arange(n)
+    rise = 800
+    trace = 100 + np.where(t >= rise, 1000 * np.exp(-(t - rise) / 5000.0), 0.0)
+    trace = trace.astype(np.uint16)
+    channel = plotter.channels[0]
+    L = plotter.hardware_params["fast_L"]
+    G = plotter.hardware_params["fast_G"]
+
+    fast = plotter.compute_hardware_traces("fast_trigger", trace, channel)
+    assert len(fast) == n
+    assert np.all(np.isnan(fast[: (2 * L + G - 1) * 5]))
+    # the causal filter starts to rise in the FPGA cycle of the pulse
+    assert np.nanmax(fast[:rise]) == 0
+    assert fast[rise] > 0
+
+    _, trigger = plotter._fast_trigger(trace.astype(np.int64))
+    assert rise <= trigger <= rise + 5 * L
+
+    cfd = plotter.compute_hardware_traces("cfd", trace, channel)
+    assert len(cfd) == n
+    assert np.all(np.isnan(cfd[:10]))
+    assert np.nanmax(np.abs(cfd[: rise - 2])) == 0
 
 
 def test_live_reader_error_stops_acquisition_and_is_shown(scope, qapp):
