@@ -100,6 +100,8 @@ between processes instead of lists of `Event` objects, which makes
   (`pixie16.pipeline.task.compact_table`): pickle sent each slice with
   the buffers of the whole table, so `LoadFiles` sent every batch with
   its whole decoded block (about 20 times the data)
+- `Pipeline.connect` no longer waits 0.1 s per task when there are no
+  tasks from an earlier chain to clean up
 - Waiting and finished tasks handle control messages at once instead
   of after up to 0.1 s; quitting a pipeline of four tasks takes 0.01 s
   instead of 0.6 s

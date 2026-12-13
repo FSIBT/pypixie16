@@ -245,13 +245,15 @@ class Pipeline:
                     f"ERROR: Not all tasks responding: got {self.reports.keys()}, expected {self.tasks_active}"
                 )
 
-        for i in range(10 * len(self.tasks_active)):
-            self.poll()
-            time.sleep(0.01)
-
-        # delete disconnect messages
-        for t in self.tasks_all:
-            if t not in self.tasks_active and t in self.reports:
+        # tasks that are no longer part of the chain may still send reports
+        # from the disconnect: collect them for a moment, then delete them
+        old_tasks = [t for t in self.tasks_all if t not in self.tasks_active]
+        if old_tasks:
+            for i in range(10 * len(self.tasks_active)):
+                self.poll()
+                time.sleep(0.01)
+        for t in old_tasks:
+            if t in self.reports:
                 del self.reports[t]
 
         # Connecting new tasks
