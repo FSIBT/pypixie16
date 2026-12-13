@@ -93,6 +93,12 @@ class TestGetFastTriggerIndex:
         assert np.array_equal(out[0], [2, 6])
         assert np.array_equal(out[1], [1])
 
+    def test_threshold_reached(self):
+        """A sample equal to the threshold triggers, as in calculate_CFD."""
+        trace = np.array([0, 0, 3, 5, 0, 3, 3, 0])
+        out = pixie16.analyze.get_fast_trigger_index(trace, threshold=3)
+        assert np.array_equal(out, [2, 5])
+
 
 class TestCalculateCFD:
     def test_1D_matches_2D(self):

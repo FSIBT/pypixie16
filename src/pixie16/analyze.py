@@ -404,19 +404,20 @@ def calculate_CFD(
 
     Returns
     -------
-    tuple[np.ndarray, np.ndarray, np.ndarray, list]
-        CFD : CFD traces, shape (N, M), aligned with the input: eq. 3-5
-            of the manual at position k, which uses the input from k-B-D
-            to k+L, is placed at the last sample it uses, CFD[k+L]. The
-            first B+D+L points are NaN.
-        cfdtime : zero-crossing time for each trace (None if not found),
-            in the units of `t`
-        FF : Fast filter output used in calculation, shape (N, M), see
-            `calculate_filter`
-        IDXerr : List of trace indices with CFD errors
-
-        For 1D input, CFD and FF are 1D, cfdtime is a single value and
-        IDXerr is still a list (empty or ``[0]``).
+    CFD : np.ndarray
+        CFD traces, shape (N, M), aligned with the input: eq. 3-5 of the
+        manual at position k, which uses the input from k-B-D to k+L, is
+        placed at the last sample it uses, CFD[k+L]. The first B+D+L
+        points are NaN. 1D for 1D input.
+    cfdtime : list
+        Zero-crossing time for each trace (None if not found), in the
+        units of `t`. A single value for 1D input.
+    FF : np.ndarray
+        Fast filter output used in the calculation, shape (N, M), see
+        `calculate_filter`. 1D for 1D input.
+    IDXerr : list
+        Indices of the traces without a CFD trigger (also a list for 1D
+        input: empty or ``[0]``).
 
     Notes
     -----
@@ -478,7 +479,7 @@ def calculate_CFD(
         # first.
         FFvalid = FFtrace[~np.isnan(FFtrace)]
         CFDvalid = CFDtrace[first:]
-        if (FFvalid[:Nbkgd].size and FFvalid[:Nbkgd].max() > FF_threshold) or (
+        if (FFvalid[:Nbkgd].size and FFvalid[:Nbkgd].max() >= FF_threshold) or (
             CFDvalid[:Nbkgd].size and CFDvalid[:Nbkgd].max() > CFD_threshold
         ):
             low += 1
@@ -518,8 +519,11 @@ def calculate_CFD(
 def get_fast_trigger_index(traces, threshold):
     """Find trigger indices where trace crosses threshold.
 
-    Identifies the sample indices where traces transition from below to above
-    the specified threshold value, indicating trigger events.
+    Identifies the sample indices where traces transition from below the
+    threshold to at or above it, indicating trigger events. The fast
+    filter triggers when it reaches the threshold (>=), as in
+    `calculate_CFD`: on list-mode data of a 500 MHz module this gave the
+    reported trigger for 3 events that > missed, and > never did better.
 
     Parameters
     ----------
@@ -533,17 +537,18 @@ def get_fast_trigger_index(traces, threshold):
     -------
     list[np.ndarray]
         List of arrays containing trigger indices for each trace.
-        Each array contains the sample indices where threshold crossing occurs.
+        Each array contains the first sample at or above the threshold of
+        each crossing.
 
     Examples
     --------
     >>> traces = np.array([[1, 2, 5, 3], [0, 1, 4, 2]])
     >>> triggers = get_fast_trigger_index(traces, threshold=3)
-    >>> print(triggers)  # Indices where traces cross above 3
+    >>> print(triggers)  # first samples at or above 3
     """
 
     trigger_pos = [
-        np.argwhere((trace[:-1] < threshold) & (trace[1:] > threshold)).flatten() + 1
+        np.argwhere((trace[:-1] < threshold) & (trace[1:] >= threshold)).flatten() + 1
         for trace in traces
     ]
     return trigger_pos

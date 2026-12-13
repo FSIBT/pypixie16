@@ -236,6 +236,10 @@ between processes instead of lists of `Event` objects, which makes
   the units of `PeakSep` (slow filter cycles), `QDCLen0-7` and
   `FtrigoutDelay` (FPGA cycles) are given; the unit of `CFDThresh` was
   misspelled
+- `get_fast_trigger_index` triggers when the filter reaches the
+  threshold (>=), like `calculate_CFD`, instead of only when it goes
+  above it; on list-mode data this gave the reported trigger in 3
+  events that > missed
 
 ## [4.0.0] - 2026-12-01
 
