@@ -47,7 +47,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 import pandas as pd
 from rich import print
 
-from .analyze import calculate_CFD
+from .analyze import _three_sums, calculate_CFD
 from .read import Settings, Stats, traces as get_traces
 
 
@@ -245,16 +245,15 @@ def find_sums(
     for t, Ls, Gs, Tsum, Gsum, Lsum in zip(
         traces, SlowLength, SlowGap, trailsum, gapsum, leadsum
     ):
-        for i in range(len(t) - 2 * Ls - Gs):
-            s1 = np.sum(t[i : i + Ls])
-            s2 = np.sum(t[i + Ls : i + Ls + Gs])
-            s3 = np.sum(t[i + Ls + Gs : i + Ls + Gs + Ls])
-            # t([s1, s2, s3], [Tsum, Gsum, Lsum], flush=True)
-            if [s1, s2, s3] == [Tsum, Gsum, Lsum]:
-                sumIDX.append(i)
-                Esums.append([s1, s2, s3])
-                # print(f'found it at {sumIDX}')
-                break
+        # the three sums at every start position i < len(t) - 2*Ls - Gs
+        s1, s2, s3 = (
+            S[0, :-1] for S in _three_sums(np.asarray(t)[np.newaxis, :], Ls, Gs)
+        )
+        found = np.flatnonzero((s1 == Tsum) & (s2 == Gsum) & (s3 == Lsum))
+        if found.size:
+            i = found[0]
+            sumIDX.append(i)
+            Esums.append([s1[i], s2[i], s3[i]])
         else:
             print("[red]ERROR[/] Could not find sums!")
             print(

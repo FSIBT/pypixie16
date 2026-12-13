@@ -109,6 +109,47 @@ def ensure_2d_array(f=None, *, keep=()):
     return wrap
 
 
+def _cumulative_sum(traces: np.ndarray) -> np.ndarray:
+    """Cumulative sums of 2D traces, with a leading column of zeros.
+
+    The sum of the n points of a trace that start at index j is
+    ``out[:, j + n] - out[:, j]``, for every j at once. The sums are
+    int64, so they are exact.
+    """
+    out = np.zeros((traces.shape[0], traces.shape[1] + 1), dtype=np.int64)
+    np.cumsum(traces, axis=1, dtype=np.int64, out=out[:, 1:])
+    return out
+
+
+def _three_sums(traces: np.ndarray, L: int, G: int):
+    """The trailing, gap and leading sums of a trapezoidal filter.
+
+    For 2D traces of length M, returns three int64 arrays of shape
+    (N, M - 2L - G + 1). At output position j they hold the sum of the
+    L points that start at j (S1), of the next G points (S2) and of the
+    L points after those (S3).
+    """
+    cumulative = _cumulative_sum(traces)
+    m = traces.shape[1] - 2 * L - G + 1
+    S1 = cumulative[:, L : L + m] - cumulative[:, :m]
+    S2 = cumulative[:, L + G : L + G + m] - cumulative[:, L : L + m]
+    S3 = cumulative[:, 2 * L + G : 2 * L + G + m] - cumulative[:, L + G : L + G + m]
+    return S1, S2, S3
+
+
+def _decimate(traces: np.ndarray, slow_filter_range: int) -> np.ndarray:
+    """Sum groups of slow_filter_range points of 2D traces (int64)."""
+    traces = np.asarray(traces).astype(np.int64)
+    n = traces.shape[1] // slow_filter_range
+    traces = traces[:, : n * slow_filter_range]
+    return traces.reshape(len(traces), n, slow_filter_range).sum(axis=2)
+
+
+def _pad(traces: np.ndarray, pad_length: int, value: int) -> np.ndarray:
+    """Add pad_length points with the given value on both sides of 2D traces."""
+    return np.pad(traces, ((0, 0), (pad_length, pad_length)), constant_values=value)
+
+
 @ensure_2d_array
 def convert_trace_to_FPGA(traces: np.ndarray, filter_range: int = 0):
     """Convert ADC traces to FPGA clock rate representation.
@@ -252,16 +293,15 @@ def calculate_CFD(
     CFD = np.zeros((NR_traces, length - B - D - L + 1))
     cfdtime = []
     # calculate the CFD, see section 3.3.8.2, page 47 of the PIXIE
-    # manual do as much as possible using numpy, one probably can and
-    # should get rid of the for-loop here too, just not sure at the
-    # moment how to do it
-    for k in range(B + D, length - L):
-        CFD[:, k - B - D] = w * (
-            traces[:, k : k + L + 1].sum(axis=1)
-            - traces[:, k - B : k - B + L + 1].sum(axis=1)
-        ) - (
-            traces[:, k - D : k - D + L + 1].sum(axis=1)
-            - traces[:, k - D - B : k - D - B + L + 1].sum(axis=1)
+    # manual: at each position k, the sums of the L+1 points that
+    # start at k, k-B, k-D and k-D-B
+    n = length - L - B - D  # number of positions k
+    if n > 0:
+        cumulative = _cumulative_sum(traces)
+        # sum of the L+1 points that start at each position
+        S = cumulative[:, L + 1 :] - cumulative[:, : -(L + 1)]
+        CFD[:, :n] = w * (S[:, B + D : B + D + n] - S[:, D : D + n]) - (
+            S[:, B : B + n] - S[:, :n]
         )
 
     # now find the zero crossing
@@ -434,16 +474,10 @@ def calculate_filter(traces, L=0.02, G=0.02, filter_range=0):
     # Reassert shape here until I verify that convert_trace_to_FPGA doesn't change it
     NR_traces, length = traces.shape
 
-    # create an empty array of the correct length
-    result = np.zeros((NR_traces, length - 2 * L - G + 1))
-
-    # do as much as possible using numpy, one probably can and should
-    # get rid of the for-loop here too, just not sure at the moment
-    # how to do it
-    for k in range(2 * L + G - 1, length):
-        result[:, k - 2 * L - G + 1] = traces[:, k - L + 1 : k + 1].sum(
-            axis=1
-        ) - traces[:, k - 2 * L - G + 1 : k - L - G + 1].sum(axis=1)
+    # leading sum (the last L points) minus trailing sum (L points
+    # that end G points earlier) at each position
+    S1, _, S3 = _three_sums(traces, L, G)
+    result = (S3 - S1).astype(np.float64)
 
     # scale to 2 ns timesteps: each decimated point covers
     # 5*2**filter_range samples
@@ -651,26 +685,17 @@ def compute_energy_filter(
     baseline_pad = np.asarray(baseline).mean() * slow_filter_range
     baseline = baseline_pad * (L + G) * 4 * c2
 
+    traces = _decimate(traces_fpga, slow_filter_range)
+    if pad_data:
+        traces = _pad(traces, pad_length, int(baseline_pad))
+
+    # Energy filter calculation (exact from trace_analysis.py)
+    S1, S2, S3 = _three_sums(traces, L, G)
+    results = 4 * (-c1 * S1 + c2 * S2 + c3 * S3) - baseline
+
     energy_values = np.zeros(len(traces_fpga))
     energy_traces = []
-
-    for i, trace in enumerate(traces_fpga):
-        # Convert to avoid overflows (exact from trace_analysis.py)
-        trace = trace.astype(np.int64)
-
-        # Handle slow filter range grouping
-        N = (trace.shape[0] // slow_filter_range) * slow_filter_range
-        trace = trace[:N].reshape(
-            trace.shape[0] // slow_filter_range, slow_filter_range
-        )
-        trace = trace.sum(axis=1)
-
-        if pad_data:
-            pad = np.ones(pad_length) * int(baseline_pad)
-            trace = np.concatenate([pad, trace, pad])
-
-        result = np.zeros(length - 2 * L - G + 1)
-
+    for i, result in enumerate(results):
         # Calculate trigger position in new time units
         trigger_pos = None
         if len(trigger_indices[i]):
@@ -679,17 +704,8 @@ def compute_energy_filter(
             )
             if pad_data:
                 trigger_pos += pad_length
-
-        # Energy filter calculation (exact from trace_analysis.py)
-        for k in range(2 * L + G - 1, length):
-            S1 = trace[k - 2 * L - G + 1 : k - L - G + 1].sum()
-            S2 = trace[k - L - G + 1 : k - L + 1].sum()
-            S3 = trace[k - L + 1 : k + 1].sum()
-
-            result[k - 2 * L - G + 1] = 4 * (-c1 * S1 + c2 * S2 + c3 * S3) - baseline
-
-            if trigger_pos is not None and k - 2 * L - G + 1 == trigger_pos:
-                energy_values[i] = result[k - 2 * L - G + 1]
+            if 0 <= trigger_pos < len(result):
+                energy_values[i] = result[trigger_pos]
 
         energy_traces.append(
             {"result": result, "trigger_pos": trigger_pos, "trace_index": i}
@@ -747,50 +763,23 @@ def compute_three_sums(traces_fpga, R, L, G, baseline_index=50):
     baseline = [t[:baseline_index].mean() for t in traces_fpga]
     baseline_pad = np.asarray(baseline).mean() * slow_filter_range
 
-    three_sums_results = []
+    traces = _decimate(traces_fpga, slow_filter_range)
+    if pad_data:
+        traces = _pad(traces, pad_length, int(baseline_pad))
 
-    for i, trace in enumerate(traces_fpga):
-        trace = trace.astype(np.int64)
+    # Raw sums (not weighted) at each position
+    S1, S2, S3 = (S.astype(np.float64) for S in _three_sums(traces, L, G))
 
-        # Handle slow filter range grouping
-        N = (trace.shape[0] // slow_filter_range) * slow_filter_range
-        trace = trace[:N].reshape(
-            trace.shape[0] // slow_filter_range, slow_filter_range
-        )
-        trace = trace.sum(axis=1)
-
-        if pad_data:
-            pad = np.ones(pad_length) * int(baseline_pad)
-            trace = np.concatenate([pad, trace, pad])
-
-        # Initialize result arrays
-        result_length = length - 2 * L - G + 1
-        S1_trace = np.zeros(result_length)
-        S2_trace = np.zeros(result_length)
-        S3_trace = np.zeros(result_length)
-
-        # Calculate S1, S2, S3 for each position
-        for k in range(2 * L + G - 1, length):
-            pos = k - 2 * L - G + 1
-
-            # Raw sums (not weighted)
-            S1 = trace[k - 2 * L - G + 1 : k - L - G + 1].sum()
-            S2 = trace[k - L - G + 1 : k - L + 1].sum()
-            S3 = trace[k - L + 1 : k + 1].sum()
-
-            S1_trace[pos] = S1
-            S2_trace[pos] = S2
-            S3_trace[pos] = S3
-
-        three_sums_results.append(
-            {
-                "S1": S1_trace,
-                "S2": S2_trace,
-                "S3": S3_trace,
-                "trace_index": i,
-                "original_length": len(traces_fpga[i]),
-            }
-        )
+    three_sums_results = [
+        {
+            "S1": S1[i],
+            "S2": S2[i],
+            "S3": S3[i],
+            "trace_index": i,
+            "original_length": len(traces_fpga[i]),
+        }
+        for i in range(len(traces))
+    ]
 
     return {"three_sums_results": three_sums_results}
 
