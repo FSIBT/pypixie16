@@ -36,6 +36,7 @@ import multiprocessing
 import zmq
 import numpy as np
 import psutil
+import pyarrow as pa
 
 from .error import Error
 from .status import Status
@@ -68,6 +69,23 @@ def has_data(data: typing.Any) -> bool:
         return len(data) > 0
     except TypeError:
         return True
+
+
+def compact_table(table: pa.Table) -> pa.Table:
+    """Return ``table`` with buffers that hold only its own rows.
+
+    A slice of a table shares the buffers of the table it was cut from,
+    and pickle sends those buffers whole: a 50 000 row slice of a
+    1 M row table costs as much to send as the whole table. Tables whose
+    buffers are more than twice the size of their rows are copied;
+    others are returned as they are.
+    """
+    if table.get_total_buffer_size() <= 2 * table.nbytes:
+        return table
+    return pa.Table.from_arrays(
+        [pa.concat_arrays(column.chunks) for column in table.columns],
+        schema=table.schema,
+    )
 
 
 class Task(multiprocessing.Process):
@@ -373,12 +391,16 @@ class Task(multiprocessing.Process):
         Sends ``Message.DATA``.
 
         ``None`` and empty containers are not sent (see ``has_data``).
+        A slice of a larger ``pyarrow.Table`` is sent as a compact copy
+        (see ``compact_table``).
 
         Parameters:
             data: Data to send.
         """
 
         if has_data(data) and not self._is_final:
+            if isinstance(data, pa.Table):
+                data = compact_table(data)
             self._push(Message.DATA(data))
 
     def _push(self, msg: typing.Any) -> None:
