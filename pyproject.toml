@@ -53,6 +53,8 @@ classifiers = [
 
 [project.optional-dependencies]
 test = ["pytest", "pytest-cov", "pytest-benchmark", "fastparquet"]
+
+[dependency-groups]
 docs = [
     "alabaster",
     "markupsafe",
@@ -89,6 +91,11 @@ cache-keys = [
     { file = "rust/src/**/*.rs" },
     { git = { commit = true, tags = true } },
 ]
+
+[tool.uv.dependency-groups]
+# newer Sphinx releases drop older Pythons; locking the docs only for the newest
+# Pythons keeps a single Sphinx version in uv.lock (which Dependabot can update)
+docs = { requires-python = ">=3.13" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

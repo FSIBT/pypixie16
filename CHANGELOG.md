@@ -91,6 +91,9 @@ between processes instead of lists of `Event` objects, which makes
 - `SortEvents` works on whole tables (vectorized); the results are the
   same as before
 - `PrintData` prints the number of events for tables
+- The documentation dependencies are a `docs` dependency group (install
+  with `uv sync --group docs`, needs Python 3.13 or newer) instead of
+  the `docs` extra
 
 ## [4.0.0] - 2026-12-01
 

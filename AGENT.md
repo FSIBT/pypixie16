@@ -60,8 +60,8 @@ pip install -e .
 # Install with test dependencies
 pip install -e ".[test]"
 
-# Install with documentation dependencies
-pip install -e ".[docs]"
+# Install the documentation dependencies (a uv dependency group, Python >= 3.13)
+uv sync --group docs
 ```
 
 ### CLI Applications
