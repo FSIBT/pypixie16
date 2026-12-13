@@ -10,7 +10,7 @@ import pytest
 
 import pixie16.read
 from pixie16.read import CorruptDataError, StreamDecoder, decode
-from pixie16.read.list_mode import columnar, list_mode_data_reader
+from pixie16.read.list_mode import columnar
 
 from listmode_helpers import CHANNEL_LAYOUT, make_event_words, random_events
 
@@ -24,6 +24,15 @@ FILE_SETS = [
     ["split-all.bin"],
     ["split-01.bin", "split-02.bin"],
 ]
+PARQUET = BIN.parent / "parquet"
+# output of the old Event based reader: file name prefix -> (frame, events)
+OLD_READER = {
+    "pixie16_binary_data": (
+        pd.read_parquet(PARQUET / "full-old-reader.parquet"),
+        24598,
+    ),
+    "split": (pd.read_parquet(PARQUET / "split-all-old-reader.parquet"), 9),
+}
 
 GROUP_COLUMNS = {
     "esum": ["Esum_trailing", "Esum_leading", "Esum_gap", "baseline"],
@@ -217,16 +226,24 @@ class TestDecode:
 
 
 class TestAgainstOldReader:
-    """The new decoder gives the same values as the Event based reader."""
+    """The new decoder gives the same values as the Event based reader.
+
+    The old reader was removed in 5.0; its output for the test files is
+    kept in tests/files/parquet/*-old-reader.parquet (-1 for missing
+    values, an empty trace if there is none).
+    """
 
     @pytest.mark.parametrize("names", FILE_SETS, ids=lambda x: "+".join(x))
     def test_files(self, names):
         files = [BIN / n for n in names]
         df = columnar.decode_files(files).to_pandas()
-        events = list(list_mode_data_reader.events_from_files_generator(files))
-        assert len(df) == len(events) > 0
+        reference, n_events = OLD_READER[names[0].split("-")[0]]
+        if names == ["pixie16_binary_data-00.bin"]:
+            n_events = 437
+        assert len(df) == n_events
+        reference = reference.iloc[:n_events]
         for name in df.columns:
-            old = [getattr(e, name) for e in events]
+            old = reference[name].tolist()
             if name == "trace":
                 for o, new in zip(old, df["trace"].tolist()):
                     if len(o):
