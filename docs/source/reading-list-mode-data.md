@@ -141,3 +141,48 @@ The per-event reader of earlier versions (`Event`,
 `read_list_mode_data`, `decode_files` or `StreamDecoder` instead.
 `data_rate_from_file`, `data_rate_per_channel_from_file` and the
 timestamp generators use the columnar decoder.
+
+## Grouping hits
+
+`pixie16.group.Grouper` collects time-sorted hits on different channels
+that are close in time into groups (coincidences), table by table.
+Which sets of channels make a complete group is up to you: give a
+function that gets the channels of a group as a `frozenset`, or the
+table that `allowed_from` builds from it.
+
+```python
+import numpy as np
+import pixie16.read
+from pixie16.group import Grouper
+
+table = pixie16.read.decode_files(files).table
+table = table.take(np.argsort(table["timestamp"].to_numpy(), kind="stable"))
+
+def complete(channels):
+    # the alpha, all four corners, and one of the two gammas
+    return 9 in channels and {12, 13, 14, 15} <= channels and len(channels & {4, 5}) == 1
+
+grouper = Grouper([9, 4, 5, 12, 13, 14, 15], complete, time_window=1200)
+result = grouper.add(table)
+alpha = result.index[:, 9]  # row of the alpha of each group
+energy = result.rows["energy"].to_numpy()[alpha]
+print(result.stats)
+```
+
+For each hit in order: a complete group is closed when the next hit
+arrives; a hit on a channel that is already in the group, or more than
+`time_window` (ns) after the earliest hit of the group, drops the
+group; then the hit is added. A complete group is also closed at the
+end of each table, and an unfinished one is continued with the next
+table: its rows are put in front of the next table in `result.rows`,
+so all columns, traces included, are kept. With
+`extend=Extend(channels, window, reference)`, a complete group takes
+more hits on `channels` (for example, several gammas) as long as they
+are within `window` of the hit on channel `reference` (or of the
+earliest hit). `result.index` has one row per group and one column
+per channel: the row in `result.rows`, or -1. `result.stats` counts the
+hits, the groups closed and the groups dropped, with the names the
+ROOTS groupers use.
+
+Like the decoder, the grouper is written in Rust (about 100 million
+hits/s) with a pure-Python fallback (`pixie16.group.BACKEND`).

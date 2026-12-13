@@ -1,4 +1,5 @@
-//! Rust backend of the pypixie16 columnar list-mode decoder.
+//! Rust backends of the pypixie16 columnar list-mode decoder and of the
+//! hit grouper (`group.rs`).
 //!
 //! Implements `decode_words`, with exactly the same interface and results
 //! as `decode_words` in `pixie16/read/list_mode/_python_backend.py` (see
@@ -9,6 +10,8 @@ use numpy::{PyArray1, PyReadonlyArray1, PyReadwriteArray1};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
+
+mod group;
 
 const ERROR_HEADER_LENGTH: u32 = 1;
 const ERROR_EVENT_LENGTH: u32 = 2;
@@ -327,5 +330,6 @@ fn decode_words<'py>(
 #[pymodule]
 fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(decode_words, m)?)?;
+    m.add_function(wrap_pyfunction!(group::group_hits, m)?)?;
     Ok(())
 }

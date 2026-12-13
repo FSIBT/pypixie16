@@ -74,6 +74,10 @@ between processes instead of lists of `Event` objects, which makes
 - `PartialEventWarning` when the last file ends with an incomplete event
 - `pixie16.pipeline.UnixTime` turns the timestamps of a run into Unix
   times, following clock resets (used by `SortEvents`)
+- `pixie16.group.Grouper` groups time-sorted hits into coincidences,
+  table by table, in Rust (about 100 million hits/s) with a pure-Python
+  fallback; it returns the rows of each group and the same statistics
+  as the ROOTS groupers
 - `pixie16.read.BACKEND` says whether the Rust extension or the numpy
   fallback is used; `PIXIE16_PURE_PYTHON=1` forces the numpy fallback
 - Wheels with the compiled extension (abi3, Python 3.11 and later) for

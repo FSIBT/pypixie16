@@ -13,6 +13,7 @@ Submodules
    pixie16.analyze
    pixie16.config
    pixie16.control
+   pixie16.group
    pixie16.plot
    pixie16.scan
    pixie16.pipeline
