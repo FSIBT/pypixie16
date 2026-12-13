@@ -1,6 +1,8 @@
-import time
+import numpy as np
+import pyarrow as pa
 
 from .. import task
+from ..unix_time import UnixTime
 
 
 DEFAULT_SORT_SIZE: int = 10_000
@@ -12,10 +14,10 @@ DEFAULT_SORT_ALL_START_TIME: list[int] = None
 class SortEvents(task.Task):
     """Task to sort events by timestamp.
 
-    This task, takes as input list of events that have already been
-    converted from the binary format to namedtuples. It then populates
-    an additionl column `chunk time` in the namedtuple which will
-    roughly be the unix time stamp of the event. For a run that wasn't
+    This task takes tables of events (``pyarrow.Table``, e.g. from
+    ConvertToEvents/PickSingleModule or LoadFiles) and adds a column
+    ``chunk_timestamp`` (float64), which is roughly the unix time
+    stamp of the event (see :class:`pixie16.pipeline.UnixTime`). For a run that wasn't
     paused, the `chunk timestamp` will just be the normal time stamp
     plus the unix timestamp from the beginning of the run.
 
@@ -68,18 +70,13 @@ class SortEvents(task.Task):
         Initializes the task.
 
         Notes:
-            This methods extends ``Task.do_work``.
+            This methods extends ``Task.do_init``.
         """
 
-        self.data = []
-
+        self.data = []  # tables held back, with chunk_timestamp
+        self.held = 0  # number of rows in self.data
         self.count = 0
-        self.first_event_timestamp = None
-        self.last_event_timestamp = 0
-        self.report_times = [0]  # Initialize with start_time
         self.report_time_queue = None
-        self.number_of_resets = 0
-
         self.config = {
             "sort_size": DEFAULT_SORT_SIZE,
             "sort_number_to_sort": DEFAULT_SORT_NUMBER_TO_SORT,
@@ -89,87 +86,69 @@ class SortEvents(task.Task):
         # defaults, in case the task is not configured
         self.N_to_sort = DEFAULT_SORT_NUMBER_TO_SORT
         self.sort_size = DEFAULT_SORT_SIZE
-        self.start_time = DEFAULT_SORT_START_TIME
-        self.all_start_times = DEFAULT_SORT_ALL_START_TIME
+        self.unix_time = UnixTime(DEFAULT_SORT_START_TIME, DEFAULT_SORT_ALL_START_TIME)
 
     def do_configure(self, config_dict: dict):
         """
         Configures the task.
 
-        Notes:
-            This methods extends ``Task.do_work``.
-        """
+        The state of the Unix time calculation (e.g. the number of
+        resets) is kept; only the start time and ``all_start_times``
+        are set.
 
+        Notes:
+            This methods extends ``Task.do_configure``.
+        """
         self.N_to_sort = config_dict.get(
             "sort_number_to_sort", self.config["sort_number_to_sort"]
         )
         self.sort_size = config_dict.get("sort_size", self.config["sort_size"])
-        self.start_time = config_dict.get(
+        self.unix_time.start_time = config_dict.get(
             "sort_start_time", self.config["sort_start_time"]
         )
-        self.all_start_times = config_dict.get(
+        self.unix_time.all_start_times = config_dict.get(
             "sort_all_start_time", self.config["sort_all_start_time"]
         )
-
         if "sort_start_time" in config_dict:
-            self.report_times = [self.start_time]
+            self.unix_time.report_times = [self.unix_time.start_time]
 
-    def do_work(self, events_lst):
+    @property
+    def report_times(self) -> list:
+        return self.unix_time.report_times
+
+    def _sorted(self) -> pa.Table:
+        """All held rows, sorted by chunk_timestamp (stable)."""
+        table = pa.concat_tables(self.data) if len(self.data) > 1 else self.data[0]
+        order = np.argsort(table.column("chunk_timestamp").to_numpy(), kind="stable")
+        return table.take(order)
+
+    def do_work(self, table: pa.Table):
         """
         Works for the task.
 
-        This method does sorting, time reset recognition, and handling.
-
-        Whenever we reach `self.sort_size` events, sort them by time and
-        pass the first `self.N_to_sort` events to the next `Task`. We keep
-        the a few events behind, since they might need to be sorted with
-        the next incoming batch.
+        Adds the chunk_timestamp column. Whenever more than
+        `self.sort_size` events are held, sort them by time and pass
+        the first `self.N_to_sort` events to the next `Task`. The rest
+        is held back, since they might need to be sorted with the next
+        incoming table.
 
         Notes:
             This methods extends ``Task.do_work``.
         """
+        if table is None or not len(table):
+            return
+        chunk_timestamp = self.unix_time.add(table.column("timestamp").to_numpy())
+        self.data.append(
+            table.append_column("chunk_timestamp", pa.array(chunk_timestamp))
+        )
+        self.held += len(table)
 
-        new_events_lst = []
-        if self.first_event_timestamp is None and events_lst:
-            self.first_event_timestamp = events_lst[0].timestamp * 1e-9
-        for event in events_lst:
-            ts = event.timestamp * 1e-9  # in s
-            if ts + 20 < self.last_event_timestamp:
-                # detected a reset of the FPGA counter on the pixie16
-                self.number_of_resets += 1
-                if self.all_start_times is None:
-                    self.start_time = time.time()
-                elif isinstance(self.all_start_times, list | tuple):
-                    if self.number_of_resets >= len(self.all_start_times):
-                        print(
-                            "[red]ERROR[/] SortEventTask: detected more list mode starts than given timestamps. Estimating time offset"
-                        )
-                        self.start_time += (
-                            self.last_event_timestamp - self.first_event_timestamp
-                        ) + 35  # estimate of time of break
-                    else:
-                        self.start_time = self.all_start_times[self.number_of_resets]
-                elif isinstance(self.all_start_times, int | float):
-                    self.start_time += (
-                        self.last_event_timestamp - self.first_event_timestamp
-                    ) + self.all_start_times
-                    self.report_times.append(self.start_time)
-                else:
-                    print(
-                        "[red]ERROR[/] unknown type for all_start_times in SortEvents... cannot continue!!! "
-                    )
-                self.first_event_timestamp = ts
-            event.chunk_timestamp = self.start_time + ts - self.first_event_timestamp
-            new_events_lst.append(event)
-            self.last_event_timestamp = ts
-
-        # Sort events according to UNIX timestamp
-        out = []
-        self.data.extend(new_events_lst)
-        while len(self.data) > self.sort_size:
-            self.data.sort(key=lambda x: x.chunk_timestamp)
-            out = self.data[: self.N_to_sort]
-            self.data = self.data[self.N_to_sort :]
+        while self.held > self.sort_size:
+            table = self._sorted()
+            out = table.slice(0, self.N_to_sort)
+            rest = table.slice(self.N_to_sort)
+            self.data = [rest] if len(rest) else []
+            self.held = len(rest)
             if not self._is_final:
                 self.send(out)
                 self.count += 1
@@ -178,10 +157,11 @@ class SortEvents(task.Task):
         """
         Stops the task and handle the final data
         """
-
-        self.data.sort(key=lambda x: x.chunk_timestamp)
-        if not self._is_final:
-            self.send(self.data)
+        if self.data:
+            table = self._sorted()
+            if not self._is_final:
+                self.send(table)
         if self.report_time_queue:
             self.report_time_queue.put(self.report_times)
         self.data = []
+        self.held = 0

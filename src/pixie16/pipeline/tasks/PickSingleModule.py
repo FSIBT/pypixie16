@@ -6,8 +6,9 @@ from .. import task
 class PickSingleModule(task.Task):
     """Task to pick events from a single module.
 
-    Takes output from, e.g., ConvertToEvents and outputs only the data
-    for a single module.
+    Takes output from, e.g., ConvertToEvents (``{module: table}``) and
+    outputs only the table of a single module (nothing if that module
+    has no events in this chunk).
     """
 
     def do_init(self):
@@ -40,8 +41,4 @@ class PickSingleModule(task.Task):
         Notes:
             This method extends ``Task.do_work``.
         """
-        events = []
-        for k, v in datum.items():
-            if k == self.module:
-                events = v
-        return events
+        return datum.get(self.module)

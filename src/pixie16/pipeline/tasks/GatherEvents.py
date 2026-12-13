@@ -1,5 +1,7 @@
 import typing
 
+import pyarrow as pa
+
 from .. import task
 
 
@@ -8,7 +10,7 @@ DEFAULT_SIZE: int = 1_000_000
 
 class GatherEvents(task.Task):
     """
-    Chuncks data.
+    Gathers tables of events into tables of at least ``size`` rows.
     """
 
     def do_init(self):
@@ -46,6 +48,7 @@ class GatherEvents(task.Task):
 
         self.count = 0
         self.queue = []
+        self.rows = 0
 
     def do_work(self, datum: typing.Any):
         """
@@ -55,11 +58,13 @@ class GatherEvents(task.Task):
             This method extends ``Task.do_work``.
         """
 
-        self.queue.extend(datum)
+        self.queue.append(datum)
+        self.rows += len(datum)
 
-        if len(self.queue) >= self.size:
-            out = self.queue
+        if self.rows >= self.size:
+            out = pa.concat_tables(self.queue)
             self.queue = []
+            self.rows = 0
             self.count += 1
 
             return out
@@ -67,7 +72,7 @@ class GatherEvents(task.Task):
         self.report(
             {
                 "gathered data": self.count,
-                "gathered queue": len(self.queue),
+                "gathered queue": self.rows,
             }
         )
 
@@ -80,10 +85,12 @@ class GatherEvents(task.Task):
         """
 
         if self.queue:
-            self.send(self.queue)
+            self.send(pa.concat_tables(self.queue))
             self.report(
                 {
                     "gathered data": self.count,
-                    "gathered queue": len(self.queue),
+                    "gathered queue": self.rows,
                 }
             )
+            self.queue = []
+            self.rows = 0

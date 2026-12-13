@@ -1,13 +1,28 @@
+from pathlib import Path
+
+import numpy as np
+
 from .. import task
-from ... import read
+from ...read import CorruptDataError, StreamDecoder
 
 FILE_LIST = None
-BATCH_SIZE: int = 1_000
-BUFFER_SIZE: int = 1_000_000
+BATCH_SIZE: int = 50_000
+BUFFER_SIZE: int = 1_000_000  # not used any more, kept for old configs
+READ_WORDS: int = 4 * 1024 * 1024  # words decoded at a time (16 MB)
 
 
 class LoadFiles(task.Task):
-    """Load events from a list of files,"""
+    """Load events from a list of list-mode files.
+
+    The files are read as one continuous stream, in the given order, so
+    events split across two files are joined (as in
+    :func:`pixie16.read.decode_files`). Each item sent is a
+    ``pyarrow.Table`` with at most ``batch_size`` rows and the fixed
+    columns of :class:`pixie16.read.StreamDecoder`.
+
+    Configuration: ``files``, ``batch_size`` (rows per table).
+    ``buffer_size`` is accepted for old configurations and ignored.
+    """
 
     def do_init(self):
         """
@@ -26,10 +41,18 @@ class LoadFiles(task.Task):
         self.files = self.config["files"]
         self.batch_size = self.config["batch_size"]
         self.buffer_size = self.config["buffer_size"]
+        self._reset()
 
-        self.byte_stream = None
-        self.reader = None
+    def _reset(self):
+        self.decoder = None
+        self.file_index = 0
+        self.words = None  # memory map of the current file
+        self.position = 0  # next word to read in the current file
+        self.extra_bytes = 0  # bytes after the last full word of the last file
+        self.table = None  # decoded rows not sent yet
+        self.sent = 0  # rows of self.table already sent
         self.count = 0
+        self.done = False
 
     def do_configure(self, config: dict):
         """
@@ -48,16 +71,48 @@ class LoadFiles(task.Task):
         Starts the task.
 
         Note:
-            This method extends ``Task.do_Start``.
+            This method extends ``Task.do_start``.
         """
 
         if not self.files:
             raise ValueError("LoadFiles requires a non-empty 'files' list")
+        self._reset()
+        self.files = [Path(f) for f in self.files]
+        self.decoder = StreamDecoder()
 
-        self.byte_stream = read.FileReader(self.files)
-        self.byte_stream.open_files()
-        self.reader = read.ListModeDataReader(self.byte_stream)
-        self.count = 0
+    def _open_next_file(self) -> bool:
+        """Memory map the next file; False if there is none."""
+        self.words = None
+        while self.file_index < len(self.files):
+            filename = self.files[self.file_index]
+            self.file_index += 1
+            size = filename.stat().st_size
+            last = self.file_index == len(self.files)
+            if size % 4 and not last:
+                raise CorruptDataError(
+                    f"The size of {filename} is not a multiple of 4 bytes.", 0
+                )
+            if last:
+                self.extra_bytes = size % 4
+            if size // 4:
+                self.words = np.memmap(
+                    filename, dtype="<u4", mode="r", shape=(size // 4,)
+                )
+                self.position = 0
+                return True
+        return False
+
+    def _decode_more(self) -> bool:
+        """Decode the next piece of data; False at the end of the data."""
+        while self.words is None or self.position >= len(self.words):
+            if not self._open_next_file():
+                return False
+        end = min(self.position + READ_WORDS, len(self.words))
+        self.decoder.put(self.words[self.position : end])
+        self.position = end
+        self.table = self.decoder.pop()
+        self.sent = 0
+        return True
 
     def do_work(self, datum: None):
         """
@@ -67,31 +122,34 @@ class LoadFiles(task.Task):
             This method extends ``Task.do_work``.
         """
 
-        events = []
-        eof = False  # End-of-File
+        if self.done:
+            return None
+        while self.table is None or self.sent >= len(self.table):
+            if not self._decode_more():
+                self._finish()
+                return None
 
-        for _ in range(self.batch_size):
-            try:
-                events.append(self.reader.pop())
-            except (read.EmptyError, read.LeftoverBytesError, StopIteration):
-                eof = True
-                break
-
-        self.count += len(events)
+        out = self.table.slice(self.sent, self.batch_size)
+        self.sent += len(out)
+        self.count += len(out)
         self.report(
             {
                 "count": self.count,
-                "runtime": self.byte_stream.current_file,
+                "runtime": str(self.files[self.file_index - 1]),
             }
         )
+        return out
 
-        if events:
-            return events
-
-        if eof:
-            if self.byte_stream is not None:
-                self.byte_stream.close_files()
-            self.send_finished()
+    def _finish(self):
+        leftover = 4 * self.decoder.leftover + self.extra_bytes
+        if leftover:
+            self.print(
+                f"WARNING: {leftover} bytes at the end of the data do not form "
+                "a complete event and were ignored."
+            )
+        self.words = None
+        self.done = True
+        self.send_finished()
 
     def do_stop(self):
         """
@@ -101,8 +159,7 @@ class LoadFiles(task.Task):
             This method extends ``Task.do_stop``.
         """
 
-        if self.byte_stream:
-            self.byte_stream.close_files()
+        self.words = None
 
     def do_quit(self):
         """
@@ -112,5 +169,4 @@ class LoadFiles(task.Task):
             This method extends ``Task.do_quit``.
         """
 
-        if self.byte_stream is not None:
-            self.byte_stream.close_files()
+        self.words = None

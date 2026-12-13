@@ -99,16 +99,21 @@ class E2EEventSink(Task):
         self.count = 0
         self.channels = set()
         self.slots = set()
+        self.sorted = True  # each table is sorted by chunk_timestamp
 
     def do_work(self, events):
         self.count += len(events)
-        self.channels |= {e.channel for e in events}
-        self.slots |= {e.slot for e in events}
+        self.channels |= set(events["channel"].to_pylist())
+        self.slots |= set(events["slot"].to_pylist())
+        if "chunk_timestamp" in events.column_names:
+            times = events["chunk_timestamp"].to_numpy()
+            self.sorted &= bool((times[1:] >= times[:-1]).all())
         self.report(
             {
                 "events": self.count,
                 "channels": sorted(self.channels),
                 "slots": sorted(self.slots),
+                "sorted": self.sorted,
             }
         )
 
@@ -341,6 +346,7 @@ def test_dummy_data_through_the_event_chain(pipeline):
     assert report(pipeline, "E2EEventSink", "events") > 1000
     assert report(pipeline, "E2EEventSink", "channels") == [9, 10]
     assert report(pipeline, "E2EEventSink", "slots") == [2]
+    assert report(pipeline, "E2EEventSink", "sorted") is True
 
 
 def test_a_task_failing_once_does_not_prevent_finishing(pipeline):

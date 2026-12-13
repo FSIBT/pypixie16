@@ -144,3 +144,39 @@ def test_events_generator_benchmark(benchmark, benchmark_file):
         lambda: list(pixie16.read.events_from_files_generator([benchmark_file]))
     )
     assert len(result) > 0
+
+
+@pytest.mark.usefixtures("backend")
+def test_load_files_and_sort_benchmark(benchmark, header_only_words, tmp_path):
+    """LoadFiles then SortEvents, in one process (no pipeline overhead)."""
+    from unittest import mock
+
+    from pixie16.pipeline.tasks import LoadFiles, SortEvents
+
+    filename = tmp_path / "data.bin"
+    header_only_words.tofile(filename)
+
+    def run():
+        load = LoadFiles()
+        load.do_init()
+        load.do_configure({"files": [filename], "batch_size": 50_000})
+        load.do_start()
+        load.report = load.print = load.send_finished = mock.Mock()
+        sort = SortEvents()
+        sort.do_init()
+        sort.do_configure({"sort_size": 50_000, "sort_number_to_sort": 48_000})
+        sort._is_final = False
+        rows = []
+        sort.send = lambda table: rows.append(len(table))
+        while not load.done:
+            table = load.do_work(None)
+            if table is not None:
+                sort.do_work(table)
+        sort.do_stop()
+        return sum(rows)
+
+    n = benchmark(run)
+    benchmark.extra_info["MB/s"] = (
+        header_only_words.nbytes / 1e6 / benchmark.stats["mean"]
+    )
+    assert n == N_EVENTS

@@ -1,5 +1,5 @@
 from .. import task
-from ... import read
+from ...read import StreamDecoder
 
 
 class ConvertToEvents(task.Task):
@@ -9,10 +9,14 @@ class ConvertToEvents(task.Task):
     Input: a dict ``{module: array of 32-bit words}`` (e.g. from
     GatherData) or a list with one array per module (e.g. from
     ``control.read_list_mode_fifo`` or DummyData), where the module is the
-    position in the list. Events split between chunks are completed with
-    the next chunk.
+    position in the list. Each module has its own
+    :class:`pixie16.read.StreamDecoder`: events split between chunks are
+    completed with the next chunk, and the per-channel consistency checks
+    cover the whole run.
 
-    Output: a dict ``{module: list of events}``.
+    Output: a dict ``{module: pyarrow.Table}`` with one row per event and
+    the fixed columns of StreamDecoder. Modules without a complete event
+    in this chunk are left out.
     """
 
     def do_init(self):
@@ -23,7 +27,7 @@ class ConvertToEvents(task.Task):
             This method extends ``Task.do_init``.
         """
 
-        self.list_mode_readers = {}
+        self.decoders = {}
 
     def do_work(self, data):
         """
@@ -34,12 +38,13 @@ class ConvertToEvents(task.Task):
         """
 
         items = data.items() if isinstance(data, dict) else enumerate(data)
-        for key, val in items:
-            if key not in self.list_mode_readers:
-                reader = read.StreamReader()
-                self.list_mode_readers[key] = read.ListModeDataReader(reader)
-            self.list_mode_readers[key].reader.put(val)
-
-        tmp = {mod: reader.pop_all() for mod, reader in self.list_mode_readers.items()}
-
-        return tmp
+        out = {}
+        for module, words in items:
+            if words is None:
+                continue
+            decoder = self.decoders.setdefault(module, StreamDecoder())
+            decoder.put(words)
+            table = decoder.pop()
+            if len(table):
+                out[module] = table
+        return out

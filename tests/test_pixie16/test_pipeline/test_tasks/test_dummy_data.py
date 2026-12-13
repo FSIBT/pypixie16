@@ -8,10 +8,7 @@ import pixie16
 
 # pixie16.pipeline.tasks.DummyData is the class; get the module itself
 dummy_data_module = sys.modules["pixie16.pipeline.tasks.DummyData"]
-from pixie16.read.list_mode.list_mode_data_reader import (
-    ListModeDataReader,
-    StreamReader,
-)
+from pixie16.read import StreamDecoder
 
 
 def make_task(**config):
@@ -42,14 +39,14 @@ def test_sends_one_uint32_array_per_module():
 def test_chunks_decode_to_the_recorded_events():
     """Chunks split events, like the FIFO; they decode to the same events."""
     task = make_task(chunk_size=1000)
-    reader = ListModeDataReader(StreamReader())
+    decoder = StreamDecoder()
     with mock.patch.object(dummy_data_module, "PAUSE", 0):
         for _ in range(-(-task.data.size // 1000)):  # one pass through the file
-            reader.reader.put(task.do_work(None)[0])
-    events = reader.pop_all()
+            decoder.put(task.do_work(None)[0])
+    events = decoder.pop()
     assert len(events) == 24598
-    assert {e.channel for e in events} == {9, 10}
-    assert {e.slot for e in events} == {2}
+    assert set(events["channel"].to_pylist()) == {9, 10}
+    assert set(events["slot"].to_pylist()) == {2}
 
 
 def test_sends_finished_after_runtime():

@@ -9,7 +9,7 @@ def test_pick_single_module():
     task.do_configure({"module": 1})
     assert task.module == 1
 
-    events = {0: ["a", "b"], 1: ["c"], 2: ["d"]}
-    assert task.do_work(events) == ["c"]
-    # nothing for this module: [] is not sent on
-    assert task.do_work({0: ["a"]}) == []
+    tables = {0: "table 0", 1: "table 1", 2: "table 2"}
+    assert task.do_work(tables) == "table 1"
+    # nothing for this module: None is not sent on
+    assert task.do_work({0: "table 0"}) is None
