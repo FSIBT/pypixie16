@@ -23,6 +23,9 @@ if os.environ.get("PIXIE16_NO_EXTENSION", "") in ("", "0"):
             binding=Binding.PyO3,
             optional=True,
             py_limited_api="auto",
+            # editable installs (uv sync) would otherwise build a debug
+            # extension, which is slower than the pure-Python backend
+            debug=False,
         )
     )
 
