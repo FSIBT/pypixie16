@@ -10,6 +10,10 @@ other parameters are used as given, in the unit listed in `PARAMETERS`.
 
 """
 
+# Python 3.15+ imports these when they are first used (PEP 810); older
+# versions ignore __lazy_modules__.
+__lazy_modules__ = ["matplotlib"]
+
 from dataclasses import dataclass
 import time
 from typing import Optional

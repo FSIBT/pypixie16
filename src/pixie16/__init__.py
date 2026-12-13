@@ -3,9 +3,11 @@ import inspect
 import unittest.mock as mock
 
 # Python 3.15+ imports these when they are first used (PEP 810), so code
-# that only reads or converts data does not load Qt and the GUI modules
-# (about 0.5 s). Older versions ignore __lazy_modules__.
-__lazy_modules__ = ["pixie16.ui"]
+# that only reads or converts data does not load Qt, the GUI modules and
+# matplotlib (about 0.6 s). Older versions ignore __lazy_modules__.
+# pipeline and control are not lazy: the pipeline registers its tasks
+# and control is mocked below when they are imported.
+__lazy_modules__ = ["pixie16.ui", "pixie16.scan", "pixie16.plot"]
 
 from . import cli
 from . import helper
@@ -14,8 +16,8 @@ from . import read
 import pixie16.ui as ui
 from . import analyze
 from . import control
-from . import scan
-from . import plot
+import pixie16.scan as scan
+import pixie16.plot as plot
 from . import C_library_sdk as SDK
 from ._version import __version__, __version_tuple__
 

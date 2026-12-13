@@ -12,6 +12,11 @@ Everything else (tables, DataFrames, joining files, streaming and
 error messages) lives here and is shared by both backends.
 """
 
+# Python 3.15+ imports pandas when it is first used (PEP 810), so reading
+# data into pyarrow tables does not load it; older versions ignore
+# __lazy_modules__.
+__lazy_modules__ = ["pandas"]
+
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
 import os

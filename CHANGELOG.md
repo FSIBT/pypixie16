@@ -100,10 +100,16 @@ between processes instead of lists of `Event` objects, which makes
   (`pixie16.pipeline.task.compact_table`): pickle sent each slice with
   the buffers of the whole table, so `LoadFiles` sent every batch with
   its whole decoded block (about 20 times the data)
-- On Python 3.15+ `pixie16.ui` (Qt and the GUI modules) is imported
-  when it is first used (`__lazy_modules__`, PEP 810), which makes
-  `import pixie16` about 0.5 s faster; older versions import it as
-  before
+- Faster startup on Python 3.15+ only: modules that are not always
+  needed are imported when they are first used (`__lazy_modules__`,
+  PEP 810); older versions ignore this and import them as before.
+  Lazy are `pixie16.ui` (Qt and the GUI modules), `pixie16.scan` and
+  `pixie16.plot` (matplotlib), pandas in the readers, and each GUI in
+  `pixie16.ui`, so a program only loads the GUI it opens. On 3.15,
+  `import pixie16` takes 0.13 s instead of 0.48 s
+- `pixie16.ui` exports only the GUIs (`BinaryApp`, `CoincidenceApp`,
+  `DataAcquisition`, `PixieScopeApp`) and `QApplication`, instead of
+  every name of the GUI modules
 - The scope's FWHM analysis imports scipy and lmfit when it runs, on all
   Python versions, which saves about 0.25 s when the scope starts
 - `Pipeline.connect` no longer waits 0.1 s per task when there are no

@@ -1,5 +1,9 @@
 """The main implementation of the Settings class."""
 
+# Python 3.15+ imports these when they are first used (PEP 810); older
+# versions ignore __lazy_modules__.
+__lazy_modules__ = ["pandas"]
+
 from collections import UserDict, UserList
 import copy
 import json
@@ -19,6 +23,26 @@ from .field_classes import (
     TraceDelayField,
 )
 from .old_settings_class import read_old_settings
+
+# the names `from settings_class import *` exports. Without a list it
+# would also export the modules imported above, and pandas would be
+# imported (exporting a lazy import imports it)
+__all__ = [
+    "SETTINGS_UNITS_TBL",
+    "SETTINGS_FILE_FORMAT",
+    "Entity",
+    "ABField",
+    "BinaryField",
+    "OffsetVoltageField",
+    "TraceDelayField",
+    "read_old_settings",
+    "load_settings",
+    "load_stats",
+    "SettingsBase",
+    "Settings",
+    "Stats",
+    "CrateSettings",
+]
 
 
 def load_settings(file, module=0):

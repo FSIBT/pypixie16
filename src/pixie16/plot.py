@@ -23,6 +23,16 @@ Typical Usage
 
 from __future__ import annotations
 
+# Python 3.15+ imports these when they are first used (PEP 810); older
+# versions ignore __lazy_modules__.
+__lazy_modules__ = [
+    "fast_histogram",
+    "matplotlib",
+    "matplotlib.colors",
+    "matplotlib.backends.backend_pdf",
+    "pandas",
+]
+
 from functools import wraps
 from typing import Union, Optional
 from collections.abc import Sequence, Iterable
