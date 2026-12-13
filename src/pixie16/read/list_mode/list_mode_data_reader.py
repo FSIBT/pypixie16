@@ -25,6 +25,8 @@ import warnings
 import msgspec
 import math
 
+from .errors import CorruptDataError
+
 
 def unpack_header(data):
     """Extract header fields from 16 bytes using bitwise operations.
@@ -212,23 +214,6 @@ class EmptyError(Exception):
 
 class LeftoverBytesError(Exception):
     """To be raised if a partial event is left in the byte stream/file."""
-
-
-class CorruptDataError(KeyError, ValueError):
-    """An event header contains impossible values.
-
-    This usually means that the data is corrupt or that files were
-    given in the wrong order, so that we are not at the start of an
-    event.
-
-    Subclasses KeyError for backwards compatibility (invalid header
-    lengths used to raise a plain KeyError) and ValueError, since that
-    is what it actually is.
-    """
-
-    def __str__(self):
-        # KeyError would show the repr() of the message
-        return str(self.args[0]) if self.args else ""
 
 
 # valid number of 32-bit words in an event header: 4 base words plus
