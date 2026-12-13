@@ -115,6 +115,12 @@ class Task(multiprocessing.Process):
     >>> task.start()
     """
 
+    # Number of messages that may wait on each link of a chain that starts
+    # with this task (ZMQ high-water mark). A sender blocks when the next
+    # task falls behind, so an offline source like LoadFiles cannot fill
+    # the memory with the whole run. None keeps ZMQ's default (1000).
+    HIGH_WATER_MARK: int | None = None
+
     # Dunders
 
     class_registry = {}
@@ -173,6 +179,9 @@ class Task(multiprocessing.Process):
         self._is_start = False
         self._is_final = False
         self._quit_requested = False
+        # set by the pipeline (from the first task of the chain) before the
+        # process starts; it must be set before the sockets connect
+        self._high_water_mark = None
 
         # get's set in pipeline before starting the task
         self.address_router = None
@@ -482,6 +491,9 @@ class Task(multiprocessing.Process):
         self._socket_dealer = self._context.socket(zmq.DEALER)
         self._socket_push = self._context.socket(zmq.PUSH)
         self._socket_pull = self._context.socket(zmq.PULL)
+        if self._high_water_mark is not None:
+            self._socket_push.setsockopt(zmq.SNDHWM, self._high_water_mark)
+            self._socket_pull.setsockopt(zmq.RCVHWM, self._high_water_mark)
         self._socket_dealer.setsockopt(zmq.IDENTITY, self.name.encode())
         self._socket_dealer.connect(self.address_router)
         self._address_push = self._socket_push.bind_to_random_port("tcp://127.0.0.1")

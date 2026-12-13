@@ -77,6 +77,7 @@ class Pipeline:
         port = self.socket_router.bind_to_random_port("tcp://127.0.0.1")
         self.address_router = f"tcp://127.0.0.1:{port}"
         self._closed = False
+        self._high_water_mark = None
 
     def create_task(self, name: str):
         """Create and register a new task process.
@@ -107,6 +108,9 @@ class Pipeline:
             raise ValueError(f"PANICKING cannot find task '{name}'")
 
         task = Task.class_registry[name](**self.task_kwargs)
+        # messages that may wait on the task's links (see
+        # Task.HIGH_WATER_MARK), decided in connect()
+        task._high_water_mark = self._high_water_mark
         self.tasks_all[name] = task
         task.address_router = self.address_router
         task.daemon = True
@@ -213,6 +217,11 @@ class Pipeline:
         # this first CONNECT (which only resets the connections) can be lost
         # for new tasks. That is fine: we wait for every task to report
         # below, and only then send the CONNECT with the real addresses.
+        # bound the queues of a chain whose first task asks for it (offline
+        # sources); this applies to tasks created now, reused tasks keep
+        # their sockets
+        first = Task.class_registry.get(tasks_active[0]) if tasks_active else None
+        self._high_water_mark = first.HIGH_WATER_MARK if first else None
         for name in [*self.tasks_all, *tasks_active]:
             self.create_task(name)
             self.send_connect(name, None, False, False)

@@ -22,7 +22,13 @@ class LoadFiles(task.Task):
 
     Configuration: ``files``, ``batch_size`` (rows per table).
     ``buffer_size`` is accepted for old configurations and ignored.
+
+    Reading is much faster than most analyses, so a chain that starts
+    with LoadFiles keeps only a few tables waiting between two tasks
+    (``HIGH_WATER_MARK``) instead of loading the whole run into memory.
     """
+
+    HIGH_WATER_MARK = 4
 
     def do_init(self):
         """

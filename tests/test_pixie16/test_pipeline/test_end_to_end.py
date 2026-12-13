@@ -118,6 +118,26 @@ class E2EEventSink(Task):
         )
 
 
+class E2EStallingSink(Task):
+    """Counts the rows it receives, after a long stall on the first table."""
+
+    def do_init(self):
+        self.tables = 0
+        self.rows = 0
+
+    def do_work(self, table):
+        if self.tables == 0:
+            self.report({"stalled": True})
+            self.flush_report()
+            time.sleep(STALL)
+        self.tables += 1
+        self.rows += len(table)
+        self.report({"tables": self.tables, "rows": self.rows})
+
+
+STALL = 3
+
+
 class E2EFailOnce(E2ECounting):
     """Passes data on, but fails on the first item."""
 
@@ -373,6 +393,33 @@ def test_quit_calls_do_stop_of_a_failed_task(pipeline):
     )
     pipeline.quit(timeout=10)
     assert report(pipeline, "E2EFailingStart", "stopped") is True
+
+
+def test_load_files_waits_for_a_slow_task(pipeline, tmp_path):
+    """LoadFiles must not read the whole run into the queues (memory)."""
+    n_tables, rows = 100, 20_000
+    n = n_tables * rows
+    words = np.zeros((n, 4), dtype=np.uint32)
+    words[:, 0] = (4 << 17) | (4 << 12) | (2 << 4) | 3
+    words[:, 1] = np.arange(n, dtype=np.uint32)
+    words[:, 3] = 100
+    filename = tmp_path / "run.bin"
+    words.tofile(filename)
+
+    pipeline.connect(["LoadFiles", "E2EStallingSink"])
+    pipeline.configure({"files": [filename], "batch_size": rows})
+    pipeline.start()
+
+    assert wait_until(pipeline, lambda: report(pipeline, "E2EStallingSink", "stalled"))
+    # give LoadFiles time to fill the queues (and report it)
+    wait_until(pipeline, lambda: False, timeout=STALL - 1)
+    assert report(pipeline, "E2EStallingSink", "tables", 0) == 0
+    # unbounded, LoadFiles sends all 100 tables while the sink stalls
+    loaded = report(pipeline, "LoadFiles", "count", 0) // rows
+    assert 0 < loaded <= 20
+
+    assert wait_until(pipeline, lambda: pipeline.status == Status.FINISHED, 60)
+    assert report(pipeline, "E2EStallingSink", "rows") == n
 
 
 def test_quit_delivers_the_backlog_of_a_slow_task(pipeline):
