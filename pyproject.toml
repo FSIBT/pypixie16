@@ -97,6 +97,19 @@ where = ["src"]
 [tool.setuptools.package-data]
 "pixie16" = ["py.typed", "*.json", "*.bin", "data/*.json", "data/*.bin"]
 
+[tool.cibuildwheel]
+# The extension uses the limited API (abi3), so one wheel per platform,
+# built for CPython 3.11, works for all later versions as well.
+build = "cp311-*"
+# Not all dependencies (PyQt6, pyarrow, tables) have wheels for every
+# platform we build for, so the release workflow checks the wheels' contents
+# instead of installing and testing them here.
+environment = { PIXIE16_REQUIRE_EXTENSION = "1" }
+
+[tool.cibuildwheel.linux]
+before-all = "curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal"
+environment = { PATH = "$HOME/.cargo/bin:$PATH", PIXIE16_REQUIRE_EXTENSION = "1" }
+
 [tool.distutils.bdist_wheel]
 # the Rust extension uses the stable ABI (pyo3 feature abi3-py311): one
 # wheel per platform works for every Python version from 3.11 on

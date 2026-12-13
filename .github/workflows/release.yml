@@ -11,7 +11,42 @@ jobs:
   tests:
     uses: ./.github/workflows/tests.yml
 
-  build:
+  wheels:
+    name: Wheels on ${{ matrix.os }}
+    needs: tests
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # one abi3 wheel per platform; on Linux, manylinux and musllinux
+        os:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+          - windows-latest
+          - windows-11-arm
+          - macos-15
+          - macos-15-intel
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # setuptools_scm needs the tags
+      - name: Take the version from the tag
+        shell: bash
+        # the Linux builds run in a container, where git may refuse the
+        # checkout, so give setuptools_scm the version directly
+        run: echo "SETUPTOOLS_SCM_PRETEND_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        if: runner.os != 'Linux' # Linux installs Rust in the container
+      - uses: pypa/cibuildwheel@v4.4.0
+        env:
+          CIBW_ENVIRONMENT_PASS_LINUX: SETUPTOOLS_SCM_PRETEND_VERSION
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-wheels-${{ matrix.os }}
+          path: wheelhouse/*.whl
+
+  pure:
+    name: Source and pure-Python wheel
     needs: tests
     runs-on: ubuntu-latest
     steps:
@@ -19,16 +54,57 @@ jobs:
         with:
           fetch-depth: 0 # setuptools_scm needs the tags
       - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
-      - run: uv build
-      - name: Check that the version matches the tag
-        run: test -f "dist/pypixie16-${GITHUB_REF_NAME#v}-py3-none-any.whl"
+      - run: uv build --sdist
+      - name: Build the pure-Python wheel (numpy backend only)
+        run: uv build --wheel
+        env:
+          PIXIE16_NO_EXTENSION: "1"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-pure
+          path: dist
+
+  check:
+    name: Check the distributions
+    needs: [wheels, pure]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: dist
+      - name: Check versions, wheel tags and the extension
+        shell: python
+        run: |
+          import os, pathlib, zipfile
+
+          version = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+          files = sorted(pathlib.Path("dist").iterdir())
+          for f in files:
+              print(f.name)
+          names = [f.name for f in files]
+          assert f"pypixie16-{version}.tar.gz" in names, "sdist missing"
+          assert f"pypixie16-{version}-py3-none-any.whl" in names, "pure wheel missing"
+          platform_wheels = [f for f in files if "-abi3-" in f.name]
+          for f in files:
+              assert f.name.startswith(f"pypixie16-{version}"), f"wrong version: {f.name}"
+          for f in platform_wheels:
+              assert f"-{version}-cp311-abi3-" in f.name, f.name
+              with zipfile.ZipFile(f) as z:
+                  native = [n for n in z.namelist() if n.startswith("pixie16/_native")]
+              assert native, f"no Rust extension in {f.name}"
+          expected = ["manylinux", "musllinux", "win_amd64", "win_arm64", "macosx"]
+          for tag in expected:
+              assert any(tag in f.name for f in platform_wheels), f"no {tag} wheel"
+          assert len(platform_wheels) == 8, f"expected 8 platform wheels, got {len(platform_wheels)}"
       - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist
 
   pypi:
-    needs: build
+    needs: check
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
