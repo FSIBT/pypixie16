@@ -100,6 +100,9 @@ between processes instead of lists of `Event` objects, which makes
   (`pixie16.pipeline.task.compact_table`): pickle sent each slice with
   the buffers of the whole table, so `LoadFiles` sent every batch with
   its whole decoded block (about 20 times the data)
+- A task that failed once no longer turns a finished pipeline back to
+  PANICKING when its error or status report arrives after the last
+  task reported FINISHED
 
 ## [4.0.0] - 2026-12-01
 

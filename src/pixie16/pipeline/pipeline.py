@@ -133,7 +133,14 @@ class Pipeline:
         else:
             self.reports[name] = report
 
-        if "status" in report and report["status"] == Status.PANICKING:
+        # reports of different tasks arrive in any order: a task that
+        # failed before the run finished may report it after the last
+        # task reported FINISHED, which must not undo FINISHED
+        if (
+            "status" in report
+            and report["status"] == Status.PANICKING
+            and self.status != Status.FINISHED
+        ):
             self.status = Status.PANICKING
 
         if (
@@ -166,7 +173,10 @@ class Pipeline:
 
         assert name in self.tasks_all
 
-        self.status = Status.PANICKING
+        # see handle_report: an error that arrives after FINISHED happened
+        # before the run finished
+        if self.status != Status.FINISHED:
+            self.status = Status.PANICKING
         print(err)
 
     def update_active_tasks_status(self, msg_type: Message):
