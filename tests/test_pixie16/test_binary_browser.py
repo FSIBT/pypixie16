@@ -132,11 +132,11 @@ def test_failed_fast_trigger_clears_triggers(browser):
 
 
 def _load_make_event_words():
-    """Load the synthetic event encoder from the read tests' conftest."""
+    """Load the synthetic event encoder from the read tests' helpers."""
     import importlib.util
 
-    path = Path(__file__).parent / "test_read" / "conftest.py"
-    spec = importlib.util.spec_from_file_location("_read_conftest", path)
+    path = Path(__file__).parent / "test_read" / "listmode_helpers.py"
+    spec = importlib.util.spec_from_file_location("_listmode_helpers", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.make_event_words
