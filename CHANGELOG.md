@@ -125,7 +125,10 @@ between processes instead of lists of `Event` objects, which makes
   sums instead of summing each window in a Python loop. The results are
   the same; the energy filter and the three sums are about 25 times
   faster, `calculate_CFD` about 3 times. The scope's calculated-energy
-  mode needs about 0.05 ms per trace instead of 0.75 ms
+  mode needs about 0.06 ms per event instead of 0.33 ms; padding short
+  traces no longer uses `np.pad`, which took 25 us per call
+- The scope's spectrum histograms each channel once per redraw; with
+  auto-scale it used to histogram the displayed channels twice
 - `GatherData` keeps a running count of the bytes it holds per module
   instead of adding up the sizes of all buffered pieces for each new
   piece

@@ -556,6 +556,8 @@ class ContinuousSpectrumPlotter(QWidget):
 
         self.last_update = current_time
         total_events = 0
+        # largest bin of the displayed histograms, for the auto-scale
+        max_counts = 0
 
         # Rebuild legend to only show displayed channels
         self._update_legend()
@@ -584,7 +586,7 @@ class ContinuousSpectrumPlotter(QWidget):
 
             # Display the channel data
             try:
-                energies = list(self.energy_data[channel])
+                energies = np.fromiter(self.energy_data[channel], dtype=np.float64)
 
                 # Create histogram
                 counts, bin_edges = np.histogram(
@@ -593,6 +595,8 @@ class ContinuousSpectrumPlotter(QWidget):
 
                 plot_counts = counts
                 bin_centers = (bin_edges[:-1] + bin_edges[1:]) / 2
+                if len(counts):
+                    max_counts = max(max_counts, int(counts.max()))
 
                 # Apply background subtraction if enabled
                 if (
@@ -619,20 +623,6 @@ class ContinuousSpectrumPlotter(QWidget):
         if self.auto_scale_cb.isChecked() and total_events > 0:
             self.display.setXRange(*self.energy_range)
             if not self.log_scale_cb.isChecked():
-                # Find max Y value across all channels
-                max_counts = 0
-                for channel in self.display_channels:
-                    if (
-                        channel in self.energy_data
-                        and len(self.energy_data[channel]) > 0
-                    ):
-                        energies = list(self.energy_data[channel])
-                        if len(energies) > 0:
-                            counts, _ = np.histogram(
-                                energies, bins=self.bins, range=self.energy_range
-                            )
-                            max_counts = max(max_counts, np.max(counts))
-
                 if max_counts > 0:
                     self.display.setYRange(0, max_counts * 1.1)
                 else:

@@ -147,7 +147,11 @@ def _decimate(traces: np.ndarray, slow_filter_range: int) -> np.ndarray:
 
 def _pad(traces: np.ndarray, pad_length: int, value: int) -> np.ndarray:
     """Add pad_length points with the given value on both sides of 2D traces."""
-    return np.pad(traces, ((0, 0), (pad_length, pad_length)), constant_values=value)
+    # np.pad takes about 25 us even for one short trace
+    N, M = traces.shape
+    out = np.full((N, M + 2 * pad_length), value, dtype=traces.dtype)
+    out[:, pad_length : pad_length + M] = traces
+    return out
 
 
 @ensure_2d_array
