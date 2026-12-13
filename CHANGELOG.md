@@ -6,6 +6,60 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 
 ## [Unreleased]
 
+List-mode data is decoded into one array per field by a new columnar
+decoder, written in Rust with a numpy fallback. `read_list_mode_data`
+is about 600 times faster (about 2 GB/s instead of 3 MB/s) and needs
+much less memory. See the new documentation page "Reading list-mode
+data".
+
+### Breaking changes
+- `read_list_mode_data` returns compact dtypes instead of int64/object
+  columns: `channel`, `crate`, `slot` are uint8, `timestamp` and
+  `ext_timestamp` uint64 (ns), `energy` uint16, the energy and QDC sums
+  uint32, `baseline` float32, and `CFD_error`, `pileup`, `trace_flag`
+  bool
+- Fields an event does not have are null (`pd.NA`, nullable dtypes such
+  as `UInt32`) instead of -1, and columns that no event has (energy
+  sums, QDC sums, external timestamp, trace) are left out; the
+  `chunk_timestamp` column was removed
+- The `trace` column holds Arrow `large_list<uint16>` values instead of
+  numpy arrays; use the new `pixie16.read.traces(data, channel=...)` to
+  get a 2-D numpy array
+- `read_list_mode_data` checks that all events of a channel have the
+  same header and event length and raises `CorruptDataError` if not;
+  pass `check_consistency=False` to read files with different settings
+  in one call. The hint about files in the wrong order is now part of
+  the error message instead of being printed
+- Removed `read_list_mode_data_as_events` and `sort_events_by_channel`,
+  and the deprecated `buffer_size` argument. Use `read_list_mode_data`
+  (with `max_events=` instead of `max_size=`) and group with pandas, e.g.
+  `data.groupby("channel")`; `events_from_files_generator` still
+  returns `Event` objects
+- `plot.filter_events`, `plot.CFD` and `plot.energy_sums` take the
+  DataFrame from `read_list_mode_data` instead of a list of events
+- `data_rate_from_file` and `data_rate_per_channel_from_file` bin by
+  whole seconds with integer arithmetic, which is exact for large
+  timestamps
+
+### Added
+- `pixie16.read.decode`, `decode_files` and `StreamDecoder` decode words,
+  files and data that arrives in pieces into numpy arrays, a pyarrow
+  Table or a DataFrame; `pixie16.read.traces` and `take_traces` extract
+  traces
+- `CorruptDataError.offset` gives the position of the bad event, and
+  the message names the file
+- `PartialEventWarning` when the last file ends with an incomplete event
+- `pixie16.read.BACKEND` says whether the Rust extension or the numpy
+  fallback is used; `PIXIE16_PURE_PYTHON=1` forces the numpy fallback
+- Wheels with the compiled extension (abi3, Python 3.11 and later) for
+  Linux (manylinux and musllinux, x86_64 and aarch64), Windows (x86_64
+  and arm64) and macOS (arm64 and x86_64), and a pure-Python wheel for
+  other platforms. Building from source needs a Rust toolchain for the
+  extension; without one, pypixie16 installs with the numpy fallback
+
+### Changed
+- The binary browser and the scope's file replay use the new decoder
+
 ## [4.0.0] - 2026-12-01
 
 This release adds `pixie16-scope`, a live oscilloscope and spectrum

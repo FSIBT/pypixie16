@@ -31,6 +31,7 @@ and binary data.
    :caption: Contents:
 
    getting_started
+   reading-list-mode-data
    pixie16
    pixie16_package
    contributing

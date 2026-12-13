@@ -25,7 +25,10 @@ You can then install the module in developer mode using
 ```
 pip install -e .
 ```
-from within the git repository.
+from within the git repository. This builds the Rust extension that
+reads list-mode data, if a Rust toolchain is installed (see
+[rustup](https://rustup.rs)); otherwise pypixie16 uses a slower numpy
+version (see [Reading list-mode data](reading-list-mode-data.md)).
 
 If you want to run tests or build the docs locally, you need to add
 these as extras during the pip install:

@@ -212,19 +212,28 @@ LoadFiles → GatherData → ConvertToEvents → SortEvents → SaveData
 ### 2. List Mode Data Reader (High Performance)
 Located in `src/pixie16/read/list_mode/`, this module parses binary event data from Pixie-16 hardware.
 
-**Performance optimizations:**
-- Direct bitwise operations (no external dependencies)
-- Eliminated byteswap operations (native little-endian)
-- Optimized Event object construction
-- Zero-copy numpy views for trace data
-- struct.unpack_from() to avoid memory copies
+**Columnar decoder** (`columnar.py`): decodes all events into one numpy
+array per field, returned as a pyarrow Table or a pandas DataFrame.
+Two backends with the same contract, `decode_words(words, clock_ns,
+table, check_consistency, max_events) -> dict`:
+- `pixie16._native`: Rust extension (`rust/src/lib.rs`, PyO3 + numpy,
+  abi3), 1-3 GB/s
+- `_python_backend.py`: numpy fallback, ~1 GB/s if all events have the
+  same length, ~120 MB/s otherwise
 
-**Result:** 4.25x speedup (51K → 217K events/sec)
+`pixie16.read.BACKEND` says which is used; `PIXIE16_PURE_PYTHON=1`
+forces numpy. Both backends must give identical results
+(`tests/test_pixie16/test_read/test_backends.py`).
 
 **Key functions:**
-- `read_list_mode_data(files)` → pandas DataFrame
-- `read_list_mode_data_as_events(files)` → list of Event objects
-- `ListModeDataReader.pop()` → parse next event
+- `read_list_mode_data(files)` → pandas DataFrame (compact dtypes,
+  nullable columns for groups only some events have, Arrow trace column)
+- `decode(words)`, `decode_files(files)` → `DecodeResult`
+- `StreamDecoder` → decode data arriving in pieces
+- `traces(data, channel=...)` → 2-D numpy array of traces
+- `events_from_files_generator`, `ListModeDataReader`, `StreamReader`,
+  `FileReader` (`list_mode_data_reader.py`) → old one-`Event`-per-event
+  readers, still used by the pipeline and the live reader
 
 ### 3. Hardware Control (SDK Wrapper)
 `control.py` provides Pythonic interface to XIA's C SDK:
@@ -337,9 +346,13 @@ logdir = /path/to/logs
 ## Important Files for Agents
 
 ### When modifying data reading performance:
-- `src/pixie16/read/list_mode/list_mode_data_reader.py` - Main reader implementation
+- `src/pixie16/read/list_mode/columnar.py` - Columnar decoder (public API)
+- `src/pixie16/read/list_mode/_python_backend.py` - numpy backend
+- `rust/src/lib.rs` - Rust backend (run `cargo fmt` and `cargo clippy`)
+- `src/pixie16/read/list_mode/list_mode_data_reader.py` - Old Event readers
+- `tests/test_pixie16/test_read/test_columnar.py` - Decoder tests (both backends)
+- `tests/test_pixie16/test_read/test_backends.py` - Backends give identical results
 - `tests/test_pixie16/test_read/test_read.py` - Integration tests
-- `tests/test_pixie16/test_read/test_event_parsing.py` - Unit tests
 - `tests/test_pixie16/test_read/test_benchmark.py` - Performance benchmarks
 
 ### When modifying pipeline:
