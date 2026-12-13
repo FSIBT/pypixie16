@@ -101,7 +101,12 @@ fn walk(
         offsets.push(pos);
         pos += length;
     }
-    Ok(Walk { offsets, end: pos, groups, trace_words })
+    Ok(Walk {
+        offsets,
+        end: pos,
+        groups,
+        trace_words,
+    })
 }
 
 /// All decoded columns.
@@ -199,7 +204,8 @@ fn decode(w: &[u32], walk: &Walk, clock_ns: u64) -> Columns {
             for (k, v) in c.esum.iter_mut().enumerate() {
                 v.push(if has { w[p + k] } else { 0 });
             }
-            c.baseline.push(if has { f32::from_bits(w[p + 3]) } else { 0.0 });
+            c.baseline
+                .push(if has { f32::from_bits(w[p + 3]) } else { 0.0 });
             if has {
                 p += 4;
             }
@@ -251,9 +257,7 @@ fn decode_words<'py>(
     max_events: Option<i64>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let max_events = match max_events {
-        Some(m) if m < 0 => {
-            return Err(PyValueError::new_err("max_events must not be negative"))
-        }
+        Some(m) if m < 0 => return Err(PyValueError::new_err("max_events must not be negative")),
         Some(m) => Some(m as usize),
         None => None,
     };
