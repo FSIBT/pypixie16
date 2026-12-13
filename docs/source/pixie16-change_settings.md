@@ -142,7 +142,7 @@ One can direclty set `MultiplicityMaskH` and `MultiplicityMaskL`. However, since
 
 ### MultiplicityLeft, MultiplicitySelf, MultiplicityRight
 
-A list of channel numbers (no module, just channels) that should be used in the coincidence calculation. Left, Self, and Right refer to the different modules that can be used for this.
+A list of channel numbers (no module, just channels) that should be used in the coincidence calculation. Left, Self, and Right refer to the different modules that can be used for this. Self is the module itself, Left and Right are its neighbors in the crate. Self goes into `MultiplicityMaskL[15:0]`, Right into `MultiplicityMaskL[31:16]` and Left into `MultiplicityMaskH[15:0]` (Table 3-7 of the Pixie-16 manual).
 
 ### ChannelValidationSource
 

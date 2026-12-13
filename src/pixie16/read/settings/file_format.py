@@ -112,6 +112,6 @@ SETTINGS_FILE_FORMAT = {
     "UnderflowB": (4156, "<16L"),
     "ChanEventsA": (4220, "<16L"),
     "ChanEventsB": (4284, "<16L"),
-    "AutoTau": (4348, "<16L"),
+    "AutoTau": (4348, "<16f"),  # IEEE float, like PreampTau
     "U30": (4412, "<16L"),
 }

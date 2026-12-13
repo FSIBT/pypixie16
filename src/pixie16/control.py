@@ -982,22 +982,24 @@ def _handle_coincidences(settings, N: int):
     nr_of_coincidences_right = _expand_values(nr_of_coincidences_right, N)
     channel_validation_source = _expand_values(channel_validation_source, N)
 
-    # create low and high masks
+    # create low and high masks, see Table 3-7 of the Pixie-16 manual:
+    # MultiplicityMaskL[15:0] is this module, MultiplicityMaskL[31:16]
+    # the right neighbor, and MultiplicityMaskH[15:0] the left neighbor
     low = []
-    for left, self in zip(multi_left, multi_self):
+    for right, self in zip(multi_right, multi_self):
         tmp = _create_coincidence_masks(self)
-        tmp += _create_coincidence_masks(left, offset=16)
+        tmp += _create_coincidence_masks(right, offset=16)
         low.append(tmp)
     high = []
-    for right, N_multi, N_left, N_self, N_right, validation in zip(
-        multi_right,
+    for left, N_multi, N_left, N_self, N_right, validation in zip(
+        multi_left,
         nr_of_multiplicities,
         nr_of_coincidences_left,
         nr_of_coincidences_self,
         nr_of_coincidences_right,
         channel_validation_source,
     ):
-        tmp = _create_coincidence_masks(right)
+        tmp = _create_coincidence_masks(left)
         if validation == "multiplicity":
             multiplicity_or_coincidence = True
             group_external = False
@@ -1519,7 +1521,7 @@ def set_defaults_for_module(module: int, call_pixie: bool | None = True):
         "CaptureHistogram": False,
         "CaptureSums": False,
         "CaptureTrace": False,
-        "CFDDelay": 8,
+        "CFDDelay": 0.08,  # in us (8 FPGA cycles)
         "CFDScale": 1,
         "CFDThresh": 100,
         "CHANNEL_CSRA": 0,
@@ -1531,8 +1533,8 @@ def set_defaults_for_module(module: int, call_pixie: bool | None = True):
         "EMIN": 100,
         "EnableCFD": False,
         "EnableChannelVal": False,
-        "ENERGY_FLATTOP": 0.04,  # as above
-        "ENERGY_RISETIME": 0.020,  # times 2**SLOW_FILTER_RANGE
+        "ENERGY_FLATTOP": 0.08,  # in us (SlowGap 4 with SLOW_FILTER_RANGE 1)
+        "ENERGY_RISETIME": 0.04,  # in us (SlowLength 2 with SLOW_FILTER_RANGE 1)
         "ExternDelayLen": 0.01,
         "ExtTrigStretch": 0.01,
         "FAST_FILTER_RANGE": 0,

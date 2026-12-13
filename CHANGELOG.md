@@ -221,6 +221,22 @@ between processes instead of lists of `Event` objects, which makes
   PANICKING when its error or status report arrives after the last
   task reported FINISHED
 
+### Fixed
+- `MultiplicityLeft` and `MultiplicityRight` were written into the
+  wrong halves of the multiplicity masks: following Table 3-7 of the
+  manual, the right neighbor goes into `MultiplicityMaskL[31:16]` and
+  the left neighbor into `MultiplicityMaskH[15:0]` (the thresholds were
+  already in the right place). Only coincidences with neighboring
+  modules were affected
+- `set_defaults_for_module` used `CFDDelay` 8 (read as 8 us, which the
+  SDK clamps to 63 cycles) and energy filter times below the SDK
+  minimum; the defaults are now 0.08 us for `CFDDelay`, 0.04 us for
+  `ENERGY_RISETIME` and 0.08 us for `ENERGY_FLATTOP`
+- Settings files: `AutoTau` is read as a float (like `PreampTau`), and
+  the units of `PeakSep` (slow filter cycles), `QDCLen0-7` and
+  `FtrigoutDelay` (FPGA cycles) are given; the unit of `CFDThresh` was
+  misspelled
+
 ## [4.0.0] - 2026-12-01
 
 This release adds `pixie16-scope`, a live oscilloscope and spectrum

@@ -55,6 +55,36 @@ def test_coincidence():
     assert "ChannelValidationSource" not in settings
 
 
+def test_coincidence_neighbors():
+    # Table 3-7 of the Pixie-16 manual: MultiplicityMaskL[31:16] is the
+    # right neighbor (threshold in MultiplicityMaskH[27:25]) and
+    # MultiplicityMaskH[15:0] the left neighbor (threshold in [30:28])
+    settings = {
+        "MultiplicityLeft": [1],
+        "MultiplicitySelf": [2],
+        "MultiplicityRight": [3],
+        "NrOfMultiplicities": 4,
+        "NrOfCoincidencesLeft": 5,
+        "NrOfCoincidencesSelf": 6,
+        "NrOfCoincidencesRight": 7,
+        "ChannelValidationSource": "multiplicity",
+    }
+
+    result = pixie16.control._handle_coincidences(settings, 1)
+
+    low = result["MultiplicityMaskL"][0]
+    high = result["MultiplicityMaskH"][0]
+    assert low & 0xFFFF == 1 << 2  # self
+    assert low >> 16 == 1 << 3  # right neighbor
+    assert high & 0xFFFF == 1 << 1  # left neighbor
+    assert (high >> 16) & 1 == 1  # multiplicity
+    assert (high >> 17) & 0x1F == 4
+    assert (high >> 22) & 0x7 == 6  # self
+    assert (high >> 25) & 0x7 == 7  # right neighbor
+    assert (high >> 28) & 0x7 == 5  # left neighbor
+    assert high >> 31 == 0
+
+
 def test_expand_values():
     tmp = "a"
 
