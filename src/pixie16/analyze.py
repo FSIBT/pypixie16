@@ -36,8 +36,10 @@ point where the FPGA calculates it (manual section 3.3.8, eq. 3-1 and
   sums) are causal: the output at sample i is calculated from the
   input up to sample i. The first (2L+G-1) decimated steps of the
   output are NaN, i.e. the padding is on the left.
-- The CFD (eq. 3-5) at sample k uses the input from k-B-D to k+L. The
-  first B+D and the last L+1 samples of the output are NaN.
+- The CFD (eq. 3-5) at position k uses the input from k-B-D to k+L.
+  It is also placed at the last input point it uses, k+L, which is
+  where the Pixie-16 reports the zero crossing. The first B+D+L
+  samples of the output are NaN.
 
 Where the trigger is in a trace depends on the settings (manual,
 section 4.2.3.9 "Capture Timing of List Mode Data Values", page 77): see
@@ -225,24 +227,41 @@ def _align_slow(results: np.ndarray, length: int, slow_filter_range: int, offset
 # filter is normalised by L.
 FAST_TRIGGER_LATENCY = 7  # FPGA cycles
 
+# Measured on the same data with CFD on: the CFD trigger is in the FPGA
+# cycle TraceDelay + FastLength + FastGap - 10 of the trace (for
+# FastLength = FastGap = 2 and 10; the data cannot tell whether it
+# depends on FastLength + FastGap or on 2*FastLength).
+CFD_TRIGGER_OFFSET = -10  # FPGA cycles, plus FastLength + FastGap
 
-def expected_trigger_index(trace_delay: int, cfd: bool = False) -> int:
+# The CFD parameters that the firmware of the 500 MHz modules uses
+# (manual Table 3-4)
+CFD_PARAMETERS_500MHZ = {"w": 1, "B": 5, "D": 5, "L": 1}
+
+
+def expected_trigger_index(
+    trace_delay: int,
+    cfd: bool = False,
+    fast_length: int | None = None,
+    fast_gap: int | None = None,
+) -> int:
     """Sample index in a raw trace (2 ns samples) where we expect the trigger.
 
     A trace is captured so that the trigger that started it is TraceDelay
     FPGA cycles after the first sample (manual section 4.2.3.9, "Capture
-    Timing of List Mode Data Values", page 77). Which trigger that is depends
-    on the settings:
+    Timing of List Mode Data Values", page 77). Which trigger that is
+    depends on the settings, and there is a latency between the trigger
+    and the capture that we measured on data of a 500 MHz module:
 
     - CFD off: the fast trigger (ftrig_loc for local triggers). Our
       fast filter (`calculate_filter`, `compute_fast_trigger_validation`)
-      crosses the threshold `FAST_TRIGGER_LATENCY` FPGA cycles earlier,
-      this function returns that sample.
-    - CFD on: the CFD trigger (cfdtrig). This function returns
-      5*TraceDelay, the position of the CFD trigger. On our data the
-      zero crossing of `calculate_CFD` (minus CFD_fraction) was 31
-      samples earlier for FastLength=2, and spread out between 17 and 40
-      samples earlier for FastLength=10; this is not understood yet.
+      crosses the threshold (FastThresh/FastLength) in the FPGA cycle
+      TraceDelay - `FAST_TRIGGER_LATENCY`, for every event; this
+      function returns the first sample of that cycle.
+    - CFD on: the CFD trigger (cfdtrig). The zero crossing of
+      `calculate_CFD` is in the FPGA cycle TraceDelay + FastLength +
+      FastGap - 10 (`CFD_TRIGGER_OFFSET`), and the Pixie-16 reports
+      its position in the cycle as CFD_fraction: the zero crossing is
+      at the returned sample + CFD_fraction/2.
 
     For global or validation triggers (e.g. FTRIGSEL set in
     ChanCSRa) the trace is aligned to the external trigger instead, and
@@ -254,6 +273,8 @@ def expected_trigger_index(trace_delay: int, cfd: bool = False) -> int:
         TraceDelay in FPGA cycles (PAFlength - TriggerDelay)
     cfd
         True if the CFD was enabled (ChanCSRa bit CFDMODE)
+    fast_length, fast_gap
+        FastLength and FastGap in FPGA cycles, needed if cfd is True
 
     Returns
     -------
@@ -262,7 +283,10 @@ def expected_trigger_index(trace_delay: int, cfd: bool = False) -> int:
     """
     trace_delay = int(trace_delay)
     if cfd:
-        return 5 * trace_delay
+        if fast_length is None or fast_gap is None:
+            raise ValueError("fast_length and fast_gap are needed with the CFD on")
+        cycle = trace_delay + int(fast_length) + int(fast_gap) + CFD_TRIGGER_OFFSET
+        return 5 * cycle
     return 5 * (trace_delay - FAST_TRIGGER_LATENCY)
 
 
@@ -331,7 +355,7 @@ def calculate_CFD(
     D=5,
     L=1,
     Nbkgd=10,
-    FF_delay=None,
+    FF_delay=5,
     CFD_delay=0,
 ):
     """Calculate Constant Fraction Discriminator (CFD) traces.
@@ -352,39 +376,39 @@ def calculate_CFD(
         CFD threshold for zero-crossing detection. If None (default), any
         value above 0 passes.
     FF_threshold : float, optional
-        Fast filter threshold for event validation. If None (default), any
-        value above 0 passes.
+        Fast filter threshold: the fast trigger arms the search for the
+        CFD trigger. The fast filter is normalised by its length, so use
+        FastThresh/FastLength. If None (default), any value above 0
+        passes.
     Lf : float, default=0.02
         Fast filter integration time in microseconds.
     Gf : float, default=0.02
         Fast filter gap time in microseconds.
-    w : int, default=1
-        CFD weight parameter (FPGA constant).
-    B : int, default=5
-        CFD baseline parameter (FPGA constant).
-    D : int, default=5
-        CFD delay parameter (FPGA constant).
-    L : int, default=1
-        CFD length parameter (FPGA constant).
+    w, B, D, L : default 1, 5, 5, 1
+        CFD weight, B, delay and length of eq. 3-5 (B, D and L in 2 ns
+        samples). The defaults are the values the firmware of the
+        500 MHz modules uses (Table 3-4, also in
+        `CFD_PARAMETERS_500MHZ`); other values can be used to try other
+        CFD settings offline.
     Nbkgd : int, default=10
         Number of background samples for noise checking.
-    FF_delay : int, optional
+    FF_delay : int, default=5
         The search for the CFD trigger starts this many samples (2 ns)
-        before the fast trigger, i.e. the first sample where the fast
-        filter is above FF_threshold. The FPGA also delays the fast
-        filter before it starts the search (manual section 3.3.8.1). If
-        None (default), (Lf + Gf) FPGA cycles are used, which is the
-        longest time between the start of a pulse and the fast trigger.
+        before the start of the FPGA cycle of the fast trigger (the
+        first sample where the fast filter is above FF_threshold). The
+        default of one FPGA cycle reproduced the zero crossing that the
+        Pixie-16 reported for about 93% of the events of our data.
+        None also means the default.
     CFD_delay : int, default=0
         The search for the CFD trigger starts this many samples later.
 
     Returns
     -------
     tuple[np.ndarray, np.ndarray, np.ndarray, list]
-        CFD : CFD traces, shape (N, M), aligned with the input: CFD[k]
-            is eq. 3-5 of the manual at position k, which uses the input
-            from k-B-D to k+L. The first B+D and the last L+1 points are
-            NaN.
+        CFD : CFD traces, shape (N, M), aligned with the input: eq. 3-5
+            of the manual at position k, which uses the input from k-B-D
+            to k+L, is placed at the last sample it uses, CFD[k+L]. The
+            first B+D+L points are NaN.
         cfdtime : zero-crossing time for each trace (None if not found),
             in the units of `t`
         FF : Fast filter output used in calculation, shape (N, M), see
@@ -399,9 +423,16 @@ def calculate_CFD(
     This implementation follows the PIXIE-16 manual section 3.3.8.2 (page 47).
     The algorithm is optimized for the 500 MHz ADC version.
 
+    The CFD is calculated from the 2 ns samples, as on the FPGA: with
+    the CFD placed at k+L, the zero crossings match the CFD time that
+    the Pixie-16 reports (FPGA cycle and CFD_fraction) to 0.01 samples.
     The CFD trigger is the first zero crossing (from positive to
-    negative) after the CFD crossed CFD_threshold, where the search
-    starts at the fast trigger (see FF_delay).
+    negative) after the search started (see FF_delay) where the CFD
+    reached CFD_threshold between the start of the search and the
+    crossing. The Pixie-16 reports the FPGA cycle that contains the
+    first sample after the zero crossing, and the CFD_fraction (in ns,
+    as decoded by pypixie16) is twice the distance of the zero crossing
+    from the first sample of that cycle (in samples).
     """
 
     # no threshold given: accept any value above 0
@@ -418,69 +449,61 @@ def calculate_CFD(
 
     # calculate the CFD, see section 3.3.8.2, page 47 of the PIXIE
     # manual: at each position k, the sums of the L+1 points that
-    # start at k, k-B, k-D and k-D-B. The CFD at k uses the points
-    # from k-B-D to k+L, so it can be calculated for k from B+D to
-    # length-L-1; the other points are NaN.
+    # start at k, k-B, k-D and k-D-B. The CFD at k uses the points from
+    # k-B-D to k+L; like the other filters it is placed at the last
+    # point it uses, k+L, which is also where the Pixie-16 reports the
+    # zero crossing. The first B+D+L points are NaN.
     CFD = np.full((NR_traces, length), np.nan)
-    n = length - L - B - D  # number of positions k
+    first = B + D + L  # first point of the CFD
+    n = length - first  # number of positions k
     if n > 0:
         cumulative = _cumulative_sum(traces)
         # sum of the L+1 points that start at each position
         S = cumulative[:, L + 1 :] - cumulative[:, : -(L + 1)]
-        CFD[:, B + D : B + D + n] = w * (S[:, B + D : B + D + n] - S[:, D : D + n]) - (
+        CFD[:, first:] = w * (S[:, B + D : B + D + n] - S[:, D : D + n]) - (
             S[:, B : B + n] - S[:, :n]
         )
 
     # Lf and Gf go into fast_filter, we now want them in microseconds!
     fast_filter = calculate_filter(traces, Lf, Gf)
-    if FF_delay is None:
-        # the fast filter crosses the threshold up to (L+G) FPGA
-        # cycles after the start of the pulse, start the search for
-        # the CFD threshold that much earlier
-        FF_delay = 5 * (int(round(Lf * 100)) + int(round(Gf * 100)))
 
     # now find the zero crossing
     low = 0
-    CFDerror = 0
     IDXerr = []
     cfdtime = []
+    delay = 5 if FF_delay is None else FF_delay
     for i, (CFDtrace, FFtrace) in enumerate(zip(CFD, fast_filter)):
         # check that the first Nbkgd points of the filters (noise) are
         # below threshold. The PIXIE should always record some noise
         # first.
         FFvalid = FFtrace[~np.isnan(FFtrace)]
-        CFDvalid = CFDtrace[B + D : B + D + max(n, 0)]
+        CFDvalid = CFDtrace[first:]
         if (FFvalid[:Nbkgd].size and FFvalid[:Nbkgd].max() > FF_threshold) or (
             CFDvalid[:Nbkgd].size and CFDvalid[:Nbkgd].max() > CFD_threshold
         ):
             low += 1
 
-        try:
-            # first index where the fast filter is above threshold
-            FF_trigger_index = np.flatnonzero(FFtrace >= FF_threshold)[0]
-            # all points where the CFD crosses the threshold upwards
-            # and all zero crossings from positive to negative, only
-            # in the range where the CFD is defined
-            CFD_trigger_index = (
-                np.flatnonzero(np.diff((CFDvalid >= CFD_threshold).astype(int)) > 0)
-                + 1
-                + B
-                + D
-            )
-            zero_crossings = (
-                np.flatnonzero(np.diff(np.signbit(CFDvalid).astype(int)) > 0) + B + D
-            )
-            # the search for the CFD trigger starts FF_delay samples
-            # before the fast trigger (CFD_delay samples later)
-            start = FF_trigger_index - FF_delay + CFD_delay
-            CFD_trigger_index = CFD_trigger_index[CFD_trigger_index > start][0]
-            left = zero_crossings[zero_crossings > CFD_trigger_index][0]
-        except IndexError:
-            CFDerror += 1
+        # the fast trigger (first sample where the fast filter is above
+        # threshold) arms the search; it starts FF_delay samples before
+        # the FPGA cycle of the fast trigger
+        above = np.flatnonzero(FFtrace >= FF_threshold)
+        if not len(above) or n <= 1:
+            cfdtime.append(None)
+            IDXerr.append(i)
+            continue
+        start = max(5 * (above[0] // 5) - delay + CFD_delay, first)
+        search = CFDtrace[start:]
+        # zero crossings from positive to negative between p and p+1
+        crossings = np.flatnonzero((search[:-1] >= 0) & (search[1:] < 0))
+        # the CFD has to reach the threshold after the search started
+        reached = np.maximum.accumulate(search) >= CFD_threshold
+        crossings = crossings[reached[crossings]]
+        if not len(crossings):
             cfdtime.append(None)
             IDXerr.append(i)
             continue
 
+        left = start + crossings[0]
         right = left + 1
         zer = t[left] + CFDtrace[left] * (t[right] - t[left]) / (
             CFDtrace[left] - CFDtrace[right]
@@ -742,6 +765,28 @@ def compute_fast_trigger_validation(
     }
 
 
+def default_peak_sample(peak_sep: int, slow_filter_range: int) -> int:
+    """PeakSample that XIA's SDK sets when the energy filter changes.
+
+    Parameters
+    ----------
+    peak_sep : int
+        PeakSep = SlowLength + SlowGap, in decimated points
+    slow_filter_range : int
+        SlowFilterRange (the exponent R, not 2**R)
+
+    Returns
+    -------
+    int
+        PeakSep - 3 for SlowFilterRange 1, PeakSep - 2 for 2 and 3,
+        PeakSep - 1 for 4 and 6 and PeakSep for 5 (PixieSDK,
+        channel.cpp). The value can also be set directly, so use the
+        one in the settings file where it is known.
+    """
+    offset = {1: 3, 4: 1, 5: 0, 6: 1}.get(slow_filter_range, 2)
+    return peak_sep - offset
+
+
 @ensure_2d_array
 def compute_energy_filter(
     traces_fpga: np.ndarray,
@@ -767,7 +812,14 @@ def compute_energy_filter(
     G : int
         Energy filter G parameter in energy steps
     P : int
-        Peak sample parameter in energy steps
+        PeakSample of the Pixie-16, in decimated points (energy steps)
+        after the trigger. The energy is sampled at the decimated point
+        P+1 after the decimated point of the trigger (`trigger_indices`:
+        the fast trigger, or with CFD triggering the CFD trigger).
+        This matched the energies the Pixie-16 reported in our data
+        (SlowFilterRange 1, PeakSample 3, 11 and 76); other values of
+        SlowFilterRange were not checked. `default_peak_sample` gives
+        the value XIA's SDK sets.
     decay_ns : float
         Decay time in nanoseconds
     trigger_indices : List
@@ -789,7 +841,7 @@ def compute_energy_filter(
           (2L+G-1)*2**R FPGA cycles; for short traces the trace is padded
           with the baseline, which fills those points). ``trigger_pos``
           is the FPGA cycle in ``result`` where the energy is sampled
-          (P-1 decimated points after the decimated point of the trigger),
+          (P+1 decimated points after the decimated point of the trigger),
           or None without a trigger. ``trace_index`` is the index of the
           trace.
         - ``energy_values`` (np.ndarray): the energy of each trace (0
@@ -850,9 +902,9 @@ def compute_energy_filter(
     for i, (result, aligned_result) in enumerate(zip(results, aligned)):
         trigger_pos = None
         if len(trigger_indices[i]):
-            # the energy is sampled at the decimated point P-1 after
+            # the energy is sampled at the decimated point P+1 after
             # the decimated point of the trigger
-            index = int(trigger_indices[i][0]) // slow_filter_range + P - 1
+            index = int(trigger_indices[i][0]) // slow_filter_range + P + 1
             trigger_pos = index * slow_filter_range
             if 0 <= index - offset < len(result):
                 energy_values[i] = result[index - offset]
@@ -1009,6 +1061,10 @@ def compute_energy_linearity(
     X = X[mask]
     Y = Y[mask]
     F = F[mask]
+
+    # e.g. the energy was sampled after the end of every trace
+    if np.all(Y == Y[0]):
+        return {"validation_passed": False, "error": "Calculated energies are constant"}
 
     r2 = ((F - Y.mean()) ** 2).sum() / ((Y - Y.mean()) ** 2).sum()
 

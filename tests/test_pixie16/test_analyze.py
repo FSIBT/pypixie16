@@ -347,7 +347,10 @@ class TestAlignment:
 
     @pytest.mark.parametrize("w, B, D, L", [(1, 5, 5, 1), (0.5, 3, 4, 2)])
     def test_CFD_matches_equation(self, w, B, D, L):
-        """Eq. 3-5 at position k uses the samples from k-B-D to k+L."""
+        """Eq. 3-5 at position k uses the samples from k-B-D to k+L.
+
+        It is placed at k+L, the last sample it uses.
+        """
         traces = self.traces()
         CFD, _, FF, _ = pixie16.analyze.calculate_CFD(traces, w=w, B=B, D=D, L=L)
         assert CFD.shape == FF.shape == traces.shape
@@ -355,12 +358,13 @@ class TestAlignment:
         def S(k):
             return traces[:, k : k + L + 1].sum(axis=1)
 
-        for k in range(self.M):
-            if k < B + D or k > self.M - L - 1:
-                assert np.all(np.isnan(CFD[:, k]))
+        for p in range(self.M):
+            if p < B + D + L:
+                assert np.all(np.isnan(CFD[:, p]))
                 continue
+            k = p - L
             expected = w * (S(k) - S(k - B)) - (S(k - D) - S(k - D - B))
-            assert CFD[:, k] == pytest.approx(expected)
+            assert CFD[:, p] == pytest.approx(expected)
 
     def test_CFD_time_near_pulse(self):
         """The CFD zero crossing is a few samples after the start of the pulse."""
@@ -388,9 +392,48 @@ class TestAlignment:
 
     def test_expected_trigger_index(self):
         # TraceDelay 0.4 us = 40 FPGA cycles in a 1 us trace
-        assert pixie16.analyze.expected_trigger_index(40, cfd=True) == 200
         latency = pixie16.analyze.FAST_TRIGGER_LATENCY
         assert pixie16.analyze.expected_trigger_index(40) == 5 * (40 - latency)
+        # with CFD on, the trigger moves with FastLength + FastGap
+        offset = pixie16.analyze.CFD_TRIGGER_OFFSET
+        for L, G in [(2, 2), (10, 10), (4, 1)]:
+            index = pixie16.analyze.expected_trigger_index(
+                40, cfd=True, fast_length=L, fast_gap=G
+            )
+            assert index == 5 * (40 + L + G + offset)
+        with pytest.raises(ValueError):
+            pixie16.analyze.expected_trigger_index(40, cfd=True)
+
+    @pytest.mark.parametrize(
+        "R, offset", [(0, 2), (1, 3), (2, 2), (3, 2), (4, 1), (5, 0), (6, 1)]
+    )
+    def test_default_peak_sample(self, R, offset):
+        # values of XIA's PixieSDK (channel.cpp)
+        assert pixie16.analyze.default_peak_sample(17, R) == 17 - offset
+
+    def test_CFD_search_armed_by_fast_trigger(self):
+        """A zero crossing before the fast trigger is not used."""
+        traces = self.traces()
+        early = traces.copy()
+        # a small bump long before the pulse: the CFD crosses zero there,
+        # but the fast filter stays below threshold
+        early[:, 20:22] += 30
+        CFD, cfdtime, _, IDXerr = pixie16.analyze.calculate_CFD(
+            early, CFD_threshold=10, FF_threshold=100, Lf=0.02, Gf=0.02
+        )
+        assert IDXerr == []
+        assert np.any((CFD[0, 20:40][:-1] >= 0) & (CFD[0, 20:40][1:] < 0))
+        _, reference, _, _ = pixie16.analyze.calculate_CFD(
+            traces, CFD_threshold=10, FF_threshold=100, Lf=0.02, Gf=0.02
+        )
+        assert cfdtime == pytest.approx(reference)
+
+    def test_CFD_FF_delay_none_is_default(self):
+        traces = self.traces()
+        kwargs = dict(CFD_threshold=100, FF_threshold=100, Lf=0.02, Gf=0.02)
+        _, default, _, _ = pixie16.analyze.calculate_CFD(traces, **kwargs)
+        _, none, _, _ = pixie16.analyze.calculate_CFD(traces, FF_delay=None, **kwargs)
+        assert none == pytest.approx(default)
 
     @pytest.mark.parametrize("R", [0, 1, 2])
     @pytest.mark.parametrize("L, G, P", [(5, 3, 4), (20, 10, 15), (40, 20, 30)])
@@ -440,7 +483,7 @@ class TestAlignment:
                 assert (s["S1"][j], s["S2"][j], s["S3"][j]) == (S1, S2, S3)
                 expected = 4 * (-c["c1"] * S1 + c["c2"] * S2 + c["c3"] * S3)
                 assert result[j] == pytest.approx(expected - energy["baseline"])
-            # the energy is sampled P-1 energy steps after the trigger
-            assert e["trigger_pos"] == (trigger // d + P - 1) * d
+            # the energy is sampled P+1 energy steps after the trigger
+            assert e["trigger_pos"] == (trigger // d + P + 1) * d
             if e["trigger_pos"] < len(result):
                 assert energy["energy_values"][i] == result[e["trigger_pos"]]

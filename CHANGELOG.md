@@ -72,8 +72,10 @@ between processes instead of lists of `Event` objects, which makes
   - `calculate_filter` (and the fast filter of `calculate_CFD` and
     `compute_fast_trigger_validation`): the first
     (2L+G-1)·5·2^filter_range samples are NaN
-  - `calculate_CFD`: CFD[k] is eq. 3-5 at position k, which uses the
-    samples k-B-D to k+L; the first B+D and the last L+1 samples are NaN
+  - `calculate_CFD`: eq. 3-5 at position k, which uses the samples
+    k-B-D to k+L, is placed at k+L, the last sample it uses (this is
+    also where the Pixie-16 puts the zero crossing); the first B+D+L
+    samples are NaN
   - `compute_energy_filter` and `compute_three_sums`: in FPGA cycles,
     with the length of the FPGA trace; each value covers 2^R FPGA
     cycles and the first (2L+G-1)·2^R are NaN (unless a short trace
@@ -84,17 +86,43 @@ between processes instead of lists of `Event` objects, which makes
   The `trigger_pos` of `compute_energy_filter` is the FPGA cycle of the
   input trace where the energy is sampled; `energy_values` are
   unchanged
-- `calculate_CFD` uses aligned indices to find the CFD trigger: the
-  search starts `FF_delay` samples before the fast trigger. The new
-  default `FF_delay=None` uses Lf+Gf FPGA cycles; the CFD time is in
-  the units of `t` (it was already in input time)
+- `calculate_CFD` finds the CFD trigger like the Pixie-16: the search
+  for the zero crossing starts at the FPGA cycle of the fast trigger
+  (the first sample where the fast filter is at FF_threshold, which
+  should be FastThresh/FastLength) minus `FF_delay` samples, and the
+  trigger is the first crossing from positive to negative after the
+  CFD reached `CFD_threshold`. The default `FF_delay` is 5 (one FPGA
+  cycle); `None` means the default. Before, the search started Lf+Gf
+  FPGA cycles before the fast trigger and took the first crossing
+  after the CFD was above the threshold. On our data (500 MHz module,
+  FastLength 2 and 10), the zero crossing is now the one the Pixie-16
+  reported (to 0.01 samples) for 90 to 96% of the events per channel;
+  with FastLength 10 the hardware often takes a later crossing than the
+  first one after the pulse starts, which the old search found. The
+  CFD time is in the units of `t`
+- `compute_energy_filter` samples the energy at the decimated point
+  P+1 after the decimated point of the trigger, where P is the
+  PeakSample of the Pixie-16; before it used P-1, two energy steps
+  earlier. With PeakSample from the settings file the energies match
+  the ones the Pixie-16 reported best (SlowFilterRange 1, PeakSample 3,
+  11 and 76); for channel 9 (PeakSample 3) the rms difference drops
+  from 340 to 190 (energies of about 14000)
 
 ### Added
 - `pixie16.analyze.expected_trigger_index` gives the sample of a trace
   where the trigger is, from TraceDelay and whether the CFD was on
   (manual section 4.2.3.9, page 77). On data with the CFD off, the
   fast filter crossed the threshold exactly 7 FPGA cycles
-  (`FAST_TRIGGER_LATENCY`) before TraceDelay, for FastLength 2 and 10
+  (`FAST_TRIGGER_LATENCY`) before TraceDelay, for FastLength 2 and 10.
+  With the CFD on (pass `fast_length` and `fast_gap`), the zero
+  crossing of `calculate_CFD` is in the FPGA cycle TraceDelay +
+  FastLength + FastGap - 10 (`CFD_TRIGGER_OFFSET`), at the position
+  CFD_fraction/2 samples after its start
+- `pixie16.analyze.CFD_PARAMETERS_500MHZ`: the fixed CFD parameters w,
+  B, D and L of the 500 MHz modules (manual table 3-4), the defaults of
+  `calculate_CFD`
+- `pixie16.analyze.default_peak_sample` gives the PeakSample that XIA's
+  SDK sets for PeakSep and SlowFilterRange
 - `pixie16.read.decode`, `decode_files` and `StreamDecoder` decode words,
   files and data that arrives in pieces into numpy arrays, a pyarrow
   Table or a DataFrame; `pixie16.read.traces` and `take_traces` extract
@@ -176,6 +204,8 @@ between processes instead of lists of `Event` objects, which makes
 - `plot.CFD` draws the fast filter threshold at FastThresh/FastLength:
   the filter is normalised by FastLength, while the Pixie-16 compares
   FastThresh with the sums
+- `compute_energy_linearity` reports that it cannot fit constant
+  energies instead of dividing by zero
 - A task that failed once no longer turns a finished pipeline back to
   PANICKING when its error or status report arrives after the last
   task reported FINISHED
