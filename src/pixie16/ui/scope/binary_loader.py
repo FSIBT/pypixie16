@@ -24,8 +24,47 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from pixie16.read import read_list_mode_data_as_events
+from pixie16.read import Event, decode_files
 from pixie16.read.list_mode.list_mode_data_reader import VALID_HEADER_LENGTHS
+
+
+def load_events(filename) -> list[Event]:
+    """Read a list-mode file into Event objects, sorted by timestamp.
+
+    The replay feeds the same code as live data, which works on Event
+    objects. Fields that an event does not have are -1, and events
+    without a trace have an empty trace, as for live data.
+    """
+    result = decode_files([filename], check_consistency=False)
+    order = np.argsort(result.columns["timestamp"], kind="stable")
+    names = [n for n in Event.__struct_fields__ if n in result.columns]
+    columns = {}
+    for name in names:
+        values = result.columns[name][order].tolist()
+        group = next((g for g, v in result.valid.items() if name in _GROUP[g]), None)
+        if group is not None:
+            valid = result.valid[group][order].tolist()
+            values = [v if ok else -1 for v, ok in zip(values, valid)]
+        columns[name] = values
+    if result.trace_offsets is not None:
+        offsets = result.trace_offsets
+        samples = result.trace_values
+        columns["trace"] = [
+            samples[offsets[i] : offsets[i + 1]] if offsets[i + 1] > offsets[i] else ()
+            for i in order.tolist()
+        ]
+    else:
+        columns["trace"] = [()] * len(order)
+    names.append("trace")
+    return [Event(**dict(zip(names, row))) for row in zip(*(columns[n] for n in names))]
+
+
+_GROUP = {
+    "esum": {"Esum_trailing", "Esum_leading", "Esum_gap", "baseline"},
+    "qdc": {f"QDCSum{i}" for i in range(8)},
+    "ext": {"ext_timestamp"},
+    "trace": set(),
+}
 
 
 class BinaryReplayThread(QThread):
@@ -189,8 +228,7 @@ class BinaryLoadingThread(QThread):
             self.progress.emit(f"Reading {size_mb:.1f} MB file...")
 
             self.progress.emit("Parsing events...")
-            events = list(read_list_mode_data_as_events([self.filename]))
-            events.sort(key=lambda x: x.timestamp)
+            events = load_events(self.filename)
             self.progress.emit(f"Loaded {len(events)} events")
             self.loading_finished.emit(events, self.filename)
 

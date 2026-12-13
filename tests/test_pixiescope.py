@@ -438,7 +438,7 @@ def test_close_waits_for_loading_thread(scope, qapp, monkeypatch):
         time.sleep(0.3)
         return []
 
-    monkeypatch.setattr(loader_module, "read_list_mode_data_as_events", slow_reader)
+    monkeypatch.setattr(loader_module, "load_events", slow_reader)
     scope.binary_loader._start_background_loading(BIN_FILE)
     assert scope.binary_loader.loading_thread.isRunning()
 
