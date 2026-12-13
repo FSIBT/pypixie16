@@ -9,3 +9,4 @@ exclude .gitignore
 exclude .gitattributes
 exclude .readthedocs.yaml
 exclude .pre-commit-config.yaml
+prune rust/target

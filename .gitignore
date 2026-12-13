@@ -131,3 +131,7 @@ __pycache__/
 
 # pytest-benchmark saved results
 .benchmarks/
+# Rust extension
+rust/target/
+src/pixie16/*.so
+src/pixie16/*.pyd

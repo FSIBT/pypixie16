@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0", "setuptools_scm[toml]>=6.2"]
+requires = ["setuptools>=61.0", "setuptools_scm[toml]>=6.2", "setuptools-rust>=1.9"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -81,12 +81,26 @@ pixie16-convert-settings = "pixie16.cli.convert_settings:main"
 [tool.uv]
 # only use releases that are at least a week old (supply-chain cooldown)
 exclude-newer = "7 days"
+# rebuild the package (and its Rust extension) when these change
+cache-keys = [
+    { file = "pyproject.toml" },
+    { file = "setup.py" },
+    { file = "rust/Cargo.toml" },
+    { file = "rust/Cargo.lock" },
+    { file = "rust/src/**/*.rs" },
+    { git = { commit = true, tags = true } },
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
 "pixie16" = ["py.typed", "*.json", "*.bin", "data/*.json", "data/*.bin"]
+
+[tool.distutils.bdist_wheel]
+# the Rust extension uses the stable ABI (pyo3 feature abi3-py311): one
+# wheel per platform works for every Python version from 3.11 on
+py-limited-api = "cp311"
 
 [tool.setuptools_scm]
 write_to = "src/pixie16/_version.py"
