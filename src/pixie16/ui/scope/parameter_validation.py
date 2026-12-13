@@ -8,22 +8,20 @@ import threading
 
 logger = logging.getLogger(__name__)
 
-# Limits of XIA's PixieSDK (hw::limit in sdk/include/pixie/pixie16/defs.hpp)
-FAST_THRESHOLD_MAX = 65535  # FastThresh is 16 bits
-FASTFILTER_MAX_LEN = 127  # FastLength + FastGap
-FASTLENGTH_MIN_LEN = 2
-SLOWFILTER_MAX_LEN = 127  # SlowLength + SlowGap
-SLOWLENGTH_MIN_LEN = 2
-SLOWGAP_MIN_LEN = 3
-CFDDELAY_MIN = 1  # FPGA cycles
-CFDDELAY_MAX = 63
-CFDSCALE_MAX = 7
-CFDTHRESH_MIN = 1
-CFDTHRESH_MAX = 65535
-
-# FPGA clock (MHz) and ADC samples per FPGA cycle (adc_clk_div) per module
-# type (PixieSDK sdk/src/pixie/eeprom.cpp: fpga_clk_mhz = adc_msps / adc_clk_div)
-MODULE_CLOCKS = {"100MHz": (100, 1), "250MHz": (125, 2), "500MHz": (100, 5)}
+from ..filter_settings import (  # noqa: F401 (also used by the scope's panels)
+    FAST_THRESHOLD_MAX,
+    FASTFILTER_MAX_LEN,
+    FASTLENGTH_MIN_LEN,
+    SLOWFILTER_MAX_LEN,
+    SLOWLENGTH_MIN_LEN,
+    SLOWGAP_MIN_LEN,
+    CFDDELAY_MIN,
+    CFDDELAY_MAX,
+    CFDSCALE_MAX,
+    CFDTHRESH_MIN,
+    CFDTHRESH_MAX,
+    MODULE_CLOCKS,
+)
 
 
 @dataclass

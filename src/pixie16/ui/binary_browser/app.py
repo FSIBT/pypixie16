@@ -20,6 +20,8 @@ from ..helper import busy_cursor
 from ..plot import Plot
 from .channel_select import ChannelSelect
 from .trace_analysis import FastTrigger
+from .filter_view import FilterView
+from .filters import module_from_filename, settings_file_for
 from .data_model import BinaryDataModel
 
 
@@ -40,6 +42,23 @@ class BinaryApp(BaseApp):
         FileButton.setStatusTip("Open binary file")
         FileButton.triggered.connect(lambda x: self.open_file())
         self.file_menu.insertAction(self.file_menu.actions()[0], FileButton)
+
+        self.settings_menu = self.menuBar().addMenu("&Settings")
+        self.load_settings_action = QAction("Load settings file...", self)
+        self.load_settings_action.setStatusTip(
+            "Take the filter parameters from a settings file (.set or .json)"
+        )
+        self.load_settings_action.triggered.connect(lambda x: self.load_settings_file())
+        self.settings_menu.addAction(self.load_settings_action)
+        self.reset_settings_action = QAction("Reset to settings file", self)
+        self.reset_settings_action.setStatusTip(
+            "Use the filter parameters of the settings file again"
+        )
+        self.reset_settings_action.triggered.connect(
+            lambda x: self.filterview.reset_to_settings()
+        )
+        self.reset_settings_action.setEnabled(False)
+        self.settings_menu.addAction(self.reset_settings_action)
 
         self.main_widget = QWidget(self)
         self.main_window = QVBoxLayout()
@@ -69,11 +88,13 @@ class BinaryApp(BaseApp):
         self.traces = Plot(main=self)
         self.mca = Plot(main=self)
         self.fasttrigger = FastTrigger(main=self)
+        self.filterview = FilterView(main=self)
 
         self.tabs.addTab(self.datatab, "Binary data")
         self.tabs.addTab(self.traces, "Traces")
         self.tabs.addTab(self.mca, "MCA")
-        self.tabs.addTab(self.fasttrigger, "Fast Trigger/CFD")
+        self.tabs.addTab(self.fasttrigger, "Fast Trigger/Energy")
+        self.tabs.addTab(self.filterview, "Filters")
 
         self.tabs.currentChanged.connect(self.tab_change)
 
@@ -101,6 +122,12 @@ class BinaryApp(BaseApp):
             self.parse_data()
             self.set_data_model()
             self.update_gui()
+            # the GUIs save the settings next to the data
+            settings = settings_file_for(self.filename)
+            if settings is not None:
+                self.load_settings_file(
+                    settings, module=module_from_filename(self.filename)
+                )
 
         # count events per channel
         tmp = Counter(self.data["channel"].tolist())
@@ -115,6 +142,29 @@ class BinaryApp(BaseApp):
             self.info_bar.setText(
                 f"{self.filename.name}    {summary}    {gamma_sum_str}"
             )
+
+    def load_settings_file(self, filename=None, module: int = 0) -> bool:
+        """Take the filter parameters of all channels from a settings file.
+
+        Without a filename, ask for one. Returns True if a file was loaded.
+        """
+        if filename is None or not isinstance(filename, str | Path):
+            filename, _ = QFileDialog.getOpenFileName(
+                self,
+                "Load settings file",
+                str(self.filename.parent if self.filename else self.data_path),
+                "Settings files (*.set *.json)",
+            )
+            if not filename:
+                return False
+            module = module_from_filename(self.filename) if self.filename else 0
+        try:
+            self.filterview.load_settings(filename, module=module)
+        except Exception as e:
+            self.info_bar.setText(f"Cannot load settings file {filename}: {e}")
+            return False
+        self.reset_settings_action.setEnabled(True)
+        return True
 
     def parse_data(self):
         self.channels = sorted(set(self.data["channel"].tolist()))
@@ -139,6 +189,7 @@ class BinaryApp(BaseApp):
         # new data: recreate the MCA plots next time the tab is shown
         self.mca.update = True
         self.fasttrigger.add_channels()
+        self.filterview.set_channels(self.channels)
 
         self.channel_select.clear_channels()
         # by default show all channels of the new file
@@ -152,6 +203,13 @@ class BinaryApp(BaseApp):
             return
 
         indexes = self.dataview.selectionModel().selectedRows()
+        if self.tabs.widget(i) is self.filterview:
+            # show the first selected event that has a trace
+            for index in sorted(indexes):
+                if self.trace(index.row()) is not None:
+                    self.filterview.show_row(index.row())
+                    break
+            return
         if i == 1:  # plot traces
             self.traces.fig.clear()
             self.traces.canvas.draw()

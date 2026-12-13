@@ -143,9 +143,33 @@ between processes instead of lists of `Event` objects, which makes
   and arm64) and macOS (arm64 and x86_64), and a pure-Python wheel for
   other platforms. Building from source needs a Rust toolchain for the
   extension; without one, pypixie16 installs with the numpy fallback
+- pixie16-binary-browser: a "Filters" tab shows the fast filter, the CFD
+  and the energy filter of one event below its trace, aligned sample by
+  sample, with the fast trigger, the CFD zero crossing and the energy
+  sample point marked. Each panel can be hidden, and the filter
+  parameters (FastLength, FastGap, threshold, TraceDelay, SlowLength,
+  SlowGap, SlowFilterRange, PeakSample, tau, CFD on/off, CFDThresh and
+  the CFD parameters w, B, D and L) can be changed, limited as XIA's SDK
+  does. The tab shows what the Pixie-16 reported for the event (fast
+  trigger, CFD time, energy sums and energy) next to the calculated
+  values: with the settings of the data, the CFD zero crossing agreed
+  within 0.01 samples for 89-96% of the events of our data and the
+  energy sums were equal for 91-100%
+- pixie16-binary-browser: the Settings menu loads the parameters of all
+  channels from a settings file (.set or .json) and resets them to it
+  ("Reset to settings file"). A settings file next to the data
+  (`<name>.set` for `<name>-mod<N>.bin`) is loaded when the data is
+  opened
 
 ### Changed
 - The binary browser and the scope's file replay use the new decoder
+- pixie16-binary-browser: the "Fast Trigger/CFD" tab is now called "Fast
+  Trigger/Energy"; its unused CFD inputs and its unused CFD calculation
+  (`update_CFD`) were removed (the CFD is in the new "Filters" tab)
+- The SDK limits of the filter parameters and
+  `settings_to_channel_parameters` moved from the scope to
+  `pixie16.ui.filter_settings`, which does not need Qt, so that the
+  binary browser can use them; the scope modules still provide them
 - `SortEvents` works on whole tables (vectorized); the results are the
   same as before
 - `PrintData` prints the number of events for tables
