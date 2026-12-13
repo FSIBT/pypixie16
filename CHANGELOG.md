@@ -149,6 +149,7 @@ between processes instead of lists of `Event` objects, which makes
   tasks from an earlier chain to clean up
 - Waiting and finished tasks handle control messages at once instead
   of after up to 0.1 s; quitting a pipeline of four tasks takes 0.01 s
+  instead of 0.6 s
 - The trace filters in `pixie16.analyze` (`calculate_filter`,
   `calculate_CFD`, `compute_energy_filter`, `compute_three_sums`) and
   `pixie16.plot.find_sums` compute their window sums from cumulative
@@ -175,7 +176,6 @@ between processes instead of lists of `Event` objects, which makes
 - `plot.CFD` draws the fast filter threshold at FastThresh/FastLength:
   the filter is normalised by FastLength, while the Pixie-16 compares
   FastThresh with the sums
-  instead of 0.6 s
 - A task that failed once no longer turns a finished pipeline back to
   PANICKING when its error or status report arrives after the last
   task reported FINISHED
