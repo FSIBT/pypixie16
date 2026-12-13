@@ -2,11 +2,16 @@ import functools
 import inspect
 import unittest.mock as mock
 
+# Python 3.15+ imports these when they are first used (PEP 810), so code
+# that only reads or converts data does not load Qt and the GUI modules
+# (about 0.5 s). Older versions ignore __lazy_modules__.
+__lazy_modules__ = ["pixie16.ui"]
+
 from . import cli
 from . import helper
 from . import pipeline
 from . import read
-from . import ui
+import pixie16.ui as ui
 from . import analyze
 from . import control
 from . import scan

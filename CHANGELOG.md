@@ -100,6 +100,10 @@ between processes instead of lists of `Event` objects, which makes
   (`pixie16.pipeline.task.compact_table`): pickle sent each slice with
   the buffers of the whole table, so `LoadFiles` sent every batch with
   its whole decoded block (about 20 times the data)
+- On Python 3.15+ `pixie16.ui` (Qt and the GUI modules) is imported
+  when it is first used (`__lazy_modules__`, PEP 810), which makes
+  `import pixie16` about 0.5 s faster; older versions import it as
+  before
 - `Pipeline.connect` no longer waits 0.1 s per task when there are no
   tasks from an earlier chain to clean up
 - Waiting and finished tasks handle control messages at once instead
