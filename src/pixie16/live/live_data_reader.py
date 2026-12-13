@@ -1,27 +1,31 @@
 """
-:ive data reader for real-time Pixie16 data processing.
+Live data reader for real-time Pixie16 data processing.
 """
 
 import time
 import threading
 from collections.abc import Callable
-import numpy as np
 
-from ..read.list_mode.list_mode_data_reader import (
-    StreamReader,
-    ListModeDataReader,
-    Event,
-    CorruptDataError,
-    EmptyError,
-    LeftoverBytesError,
-)
+import numpy as np
+import pyarrow as pa
+
+from ..read import CorruptDataError, StreamDecoder
 
 
 class LiveDataReader:
-    def __init__(self, initial_buffer_size=1_000_000):
-        # Core components
-        self.stream_reader = StreamReader(initial_buffer_size)
-        self.data_reader = ListModeDataReader(self.stream_reader)
+    """Decode list-mode data in a worker thread as it arrives.
+
+    Data is added with :meth:`add_data` (from any thread). The worker
+    thread decodes the complete events and calls the table callbacks
+    with a pyarrow.Table of the new events (the columns of
+    :class:`pixie16.read.StreamDecoder`).
+    """
+
+    def __init__(self, clock_ns: int = 10, check_consistency: bool = True):
+        self.decoder = StreamDecoder(clock_ns, check_consistency)
+        # add_data and the worker thread both use the decoder
+        self.decoder_lock = threading.Lock()
+        self._new_data = False  # data was added since the last decode
 
         # Threading and control
         self.processing_thread = None
@@ -37,8 +41,8 @@ class LiveDataReader:
             "last_update": time.time(),
         }
 
-        # Event callbacks (used by scope.py)
-        self.event_callbacks = []
+        # Table callbacks (the scope uses one), called from the worker thread
+        self.table_callbacks = []
 
         # Error callbacks: called from the worker thread with a message when
         # processing stops because of an error
@@ -46,8 +50,8 @@ class LiveDataReader:
         # Message of the error that stopped processing (None if no error)
         self.error = None
 
-    def add_event_callback(self, callback: Callable[[Event], None]):
-        self.event_callbacks.append(callback)
+    def add_table_callback(self, callback: Callable[[pa.Table], None]):
+        self.table_callbacks.append(callback)
 
     def add_error_callback(self, callback: Callable[[str], None]):
         self.error_callbacks.append(callback)
@@ -87,7 +91,9 @@ class LiveDataReader:
         if data.dtype != np.uint32:
             data = data.view(np.uint32)
 
-        self.stream_reader.put(data)
+        with self.decoder_lock:
+            self.decoder.put(data)
+            self._new_data = True
         self.stats["bytes_processed"] += len(data) * 4
 
     def get_statistics(self) -> dict[str, any]:
@@ -96,7 +102,9 @@ class LiveDataReader:
         if stats["start_time"]:
             stats["uptime"] = time.time() - stats["start_time"]
 
-        stats["buffer_size"] = len(self.stream_reader)
+        # words waiting to be decoded or held back as an incomplete event
+        with self.decoder_lock:
+            stats["buffer_size"] = self.decoder.leftover
         stats["is_running"] = self.is_running
 
         return stats
@@ -107,21 +115,18 @@ class LiveDataReader:
 
         while not self.stop_event.wait(0.001):
             try:
-                while True:
-                    try:
-                        event = self.data_reader.pop()
-                        events_since_last_update += 1
-
-                        for callback in self.event_callbacks:
-                            try:
-                                callback(event)
-                            except Exception as e:
-                                print(f"Error in event callback: {e}")
-
-                    except EmptyError:
-                        break
-                    except LeftoverBytesError:
-                        break
+                table = None
+                with self.decoder_lock:
+                    if self._new_data:
+                        table = self.decoder.pop()
+                        self._new_data = False
+                if table is not None and table.num_rows:
+                    events_since_last_update += table.num_rows
+                    for callback in self.table_callbacks:
+                        try:
+                            callback(table)
+                        except Exception as e:
+                            print(f"Error in table callback: {e}")
 
                 current_time = time.time()
                 if current_time - last_stats_update >= 1.0:

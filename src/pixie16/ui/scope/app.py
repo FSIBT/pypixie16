@@ -695,7 +695,7 @@ class PixieScopeApp(QMainWindow):
             # event there, it is processed on the GUI thread.
             self.live_event_bridge.start()
             self._reported_dropped_events = 0
-            self.live_reader.add_event_callback(self.live_event_bridge.put)
+            self.live_reader.add_table_callback(self.live_event_bridge.put_table)
             # Also called in the worker thread: the queued signal brings the
             # error to the GUI thread.
             reader = self.live_reader

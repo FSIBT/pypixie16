@@ -19,6 +19,8 @@ from collections.abc import Callable, Iterable
 
 from PyQt6.QtCore import QObject, Qt, pyqtSignal
 
+from .hits import hits_from_table
+
 logger = logging.getLogger(__name__)
 
 
@@ -70,6 +72,11 @@ class EventBridge(QObject):
 
     def put(self, event):
         self.put_many((event,))
+
+    def put_table(self, table):
+        """Queue the events of a table (pyarrow.Table) as Hit records."""
+        if len(table):
+            self.put_many(hits_from_table(table))
 
     def put_many(self, events: Iterable):
         with self._lock:

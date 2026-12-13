@@ -3,11 +3,11 @@
 import numpy as np
 import pytest
 
+from pixie16.live.live_data_reader import LiveDataReader
 from pixie16.read import (
     CorruptDataError,
-    FileReader,
-    ListModeDataReader,
-    StreamReader,
+    StreamDecoder,
+    decode_files,
     read_list_mode_data,
     timestamps_and_sizes_from_files_generator,
 )
@@ -32,21 +32,19 @@ CORRUPT = [
 
 
 @pytest.mark.parametrize("event_length, header_length", CORRUPT)
-def test_stream_reader_pop_all_raises(event_length, header_length):
-    sr = StreamReader(initial_buffer_size=100)
-    sr.put(header_words(event_length, header_length))
-    reader = ListModeDataReader(sr)
+def test_stream_decoder_pop_raises(event_length, header_length):
+    decoder = StreamDecoder()
+    decoder.put(header_words(event_length, header_length))
     with pytest.raises(CorruptDataError):
-        reader.pop_all()
+        decoder.pop()
 
 
 @pytest.mark.parametrize("event_length, header_length", CORRUPT)
-def test_file_reader_pop_raises(tmp_path, event_length, header_length):
+def test_decode_files_raises(tmp_path, event_length, header_length):
     filename = tmp_path / "corrupt.bin"
     header_words(event_length, header_length).tofile(filename)
-    with FileReader([filename]) as r:
-        with pytest.raises(CorruptDataError):
-            ListModeDataReader(r).pop()
+    with pytest.raises(CorruptDataError):
+        decode_files([filename])
 
 
 @pytest.mark.parametrize("event_length, header_length", CORRUPT)
@@ -59,12 +57,14 @@ def test_generator_raises(tmp_path, event_length, header_length):
 
 def test_corrupt_event_after_valid_event(tmp_path, make_event_words):
     good = make_event_words(channel=3, slot=2, crate=0, energy=10, timestamp_ns=10)
-    sr = StreamReader(initial_buffer_size=100)
-    sr.put(np.concatenate([good, header_words(0, 4)]))
-    reader = ListModeDataReader(sr)
-    assert reader.pop().channel == 3
-    with pytest.raises(CorruptDataError):
-        reader.pop()
+    decoder = StreamDecoder()
+    decoder.put(good)
+    assert decoder.pop().column("channel").to_pylist() == [3]
+    decoder.put(header_words(0, 4))
+    with pytest.raises(CorruptDataError) as excinfo:
+        decoder.pop()
+    # the offset counts from the start of the stream
+    assert excinfo.value.offset == len(good)
 
 
 def test_corrupt_data_error_is_key_and_value_error(tmp_path):
@@ -82,11 +82,9 @@ def test_corrupt_data_error_is_key_and_value_error(tmp_path):
 
 def test_live_data_reader_stops_on_corrupt_data(capsys):
     """The live reader must not spin forever on a corrupt stream."""
-    from pixie16.live.live_data_reader import LiveDataReader
-
-    live = LiveDataReader(initial_buffer_size=100)
+    live = LiveDataReader()
     events = []
-    live.add_event_callback(events.append)
+    live.add_table_callback(events.append)
     live.add_data(header_words(0, 4))
     live.start_processing()
     live.processing_thread.join(timeout=5)
@@ -102,9 +100,7 @@ def test_live_data_reader_stops_on_corrupt_data(capsys):
 
 def test_live_data_reader_reports_corrupt_data_and_drops_new_data():
     """After corrupt data the reader reports it and stops buffering data."""
-    from pixie16.live.live_data_reader import LiveDataReader
-
-    live = LiveDataReader(initial_buffer_size=100)
+    live = LiveDataReader()
     errors = []
     live.add_error_callback(errors.append)
     live.add_data(header_words(0, 4))
@@ -116,8 +112,8 @@ def test_live_data_reader_reports_corrupt_data_and_drops_new_data():
         assert "Corrupt data in stream" in errors[0]
         assert live.error == errors[0]
 
-        buffered = len(live.stream_reader)
+        buffered = live.decoder.leftover
         live.add_data(np.zeros(10_000, dtype=np.uint32))
-        assert len(live.stream_reader) == buffered
+        assert live.decoder.leftover == buffered
     finally:
         live.stop_processing()

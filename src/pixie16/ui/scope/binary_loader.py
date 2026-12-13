@@ -24,47 +24,21 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from pixie16.read import Event, decode_files
-from pixie16.read.list_mode.list_mode_data_reader import VALID_HEADER_LENGTHS
+from pixie16.read import decode_files
+from pixie16.read.list_mode._python_backend import VALID_HEADER_LENGTHS
+
+from .hits import Hit, hits_from_table
 
 
-def load_events(filename) -> list[Event]:
-    """Read a list-mode file into Event objects, sorted by timestamp.
+def load_events(filename) -> list[Hit]:
+    """Read a list-mode file into Hit records, sorted by timestamp.
 
-    The replay feeds the same code as live data, which works on Event
-    objects. Fields that an event does not have are -1, and events
-    without a trace have an empty trace, as for live data.
+    The replay feeds the same code as live data, which works on Hit
+    records.
     """
-    result = decode_files([filename], check_consistency=False)
-    order = np.argsort(result.columns["timestamp"], kind="stable")
-    names = [n for n in Event.__struct_fields__ if n in result.columns]
-    columns = {}
-    for name in names:
-        values = result.columns[name][order].tolist()
-        group = next((g for g, v in result.valid.items() if name in _GROUP[g]), None)
-        if group is not None:
-            valid = result.valid[group][order].tolist()
-            values = [v if ok else -1 for v, ok in zip(values, valid)]
-        columns[name] = values
-    if result.trace_offsets is not None:
-        offsets = result.trace_offsets
-        samples = result.trace_values
-        columns["trace"] = [
-            samples[offsets[i] : offsets[i + 1]] if offsets[i + 1] > offsets[i] else ()
-            for i in order.tolist()
-        ]
-    else:
-        columns["trace"] = [()] * len(order)
-    names.append("trace")
-    return [Event(**dict(zip(names, row))) for row in zip(*(columns[n] for n in names))]
-
-
-_GROUP = {
-    "esum": {"Esum_trailing", "Esum_leading", "Esum_gap", "baseline"},
-    "qdc": {f"QDCSum{i}" for i in range(8)},
-    "ext": {"ext_timestamp"},
-    "trace": set(),
-}
+    table = decode_files([filename], check_consistency=False).table
+    order = np.argsort(table.column("timestamp").to_numpy(), kind="stable")
+    return hits_from_table(table.take(order))
 
 
 class BinaryReplayThread(QThread):

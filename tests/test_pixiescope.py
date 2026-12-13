@@ -315,17 +315,45 @@ def test_event_bridge_discards_queued_events_on_stop(qapp):
     assert received == [1]
 
 
+def test_event_bridge_turns_tables_into_hits(qapp):
+    from pathlib import Path
+
+    from pixie16.read import decode_files
+    from pixie16.ui.scope.event_bridge import EventBridge
+    from pixie16.ui.scope.hits import Hit
+
+    table = decode_files(
+        [Path(__file__).parent / "files" / "bin" / "split-all.bin"]
+    ).table
+    received = []
+    bridge = EventBridge(received.append)
+    bridge.start()
+    bridge.put_table(table.slice(0, 0))  # nothing to queue
+    bridge.put_table(table)
+    process_events(qapp)
+
+    assert all(isinstance(e, Hit) for e in received)
+    assert [e.timestamp for e in received] == table["timestamp"].to_pylist()
+
+
 def test_live_reader_callback_does_not_touch_widgets(scope, qapp, monkeypatch):
+    from pathlib import Path
+
+    from pixie16.read import decode_files
+
+    table = decode_files(
+        [Path(__file__).parent / "files" / "bin" / "split-all.bin"]
+    ).table
     calls = record_processed_events(scope, monkeypatch)
 
     scope.start_acquisition()
-    callbacks = list(scope.live_reader.event_callbacks)
+    callbacks = list(scope.live_reader.table_callbacks)
     assert callbacks
 
     def reader_thread():
-        for i in range(20):
+        for _ in range(20):
             for callback in callbacks:
-                callback(i)
+                callback(table.slice(0, 1))
 
     worker = threading.Thread(target=reader_thread)
     worker.start()
@@ -337,7 +365,7 @@ def test_live_reader_callback_does_not_touch_widgets(scope, qapp, monkeypatch):
 
     scope.stop_acquisition()
     for callback in callbacks:
-        callback("late")
+        callback(table.slice(0, 1))
     process_events(qapp)
     assert len(calls) == 20
 
