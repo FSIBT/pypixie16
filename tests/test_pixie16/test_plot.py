@@ -5,6 +5,8 @@ matplotlib.use("Agg")
 from matplotlib import pyplot as plt  # noqa: E402
 from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
 import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+import pyarrow as pa  # noqa: E402
 
 import pixie16  # noqa: E402
 
@@ -51,13 +53,25 @@ class FakeSettings:
         return self.values[name]
 
 
+def make_events(traces, channel=0, **columns):
+    """A DataFrame like the one from read.read_list_mode_data."""
+    trace = pa.array([np.asarray(t) for t in traces], type=pa.large_list(pa.uint16()))
+    data = {
+        "channel": np.full(len(traces), channel, dtype=np.uint8),
+        "CFD_error": np.zeros(len(traces), dtype=bool),
+        **columns,
+        "trace": pd.arrays.ArrowExtensionArray(trace),
+    }
+    return pd.DataFrame(data)
+
+
 def make_cfd_events(heights, M=500, start=200):
-    events = []
+    traces = []
     for h in heights:
-        trace = np.full(M, 100, dtype=np.int64)
+        trace = np.full(M, 100, dtype=np.uint16)
         trace[start:] += h
-        events.append(pixie16.read.Event(channel=0, trace=trace))
-    return events
+        traces.append(trace)
+    return make_events(traces)
 
 
 def make_cfd_settings(fast_length=10, fast_gap=10):
@@ -87,7 +101,7 @@ class TestCFD:
         """A trace without CFD time must not shift/drop the following traces."""
         events = make_cfd_events([1000, 0, 2000])
         _, cfdtime, _, _ = pixie16.analyze.calculate_CFD(
-            np.array([e.trace for e in events]),
+            pixie16.read.traces(events),
             CFD_threshold=10,
             FF_threshold=100,
             Lf=0.1,
@@ -104,3 +118,60 @@ class TestCFD:
         marks = [line for line in ax.lines if line.get_marker() == "."]
         assert [m.get_xdata()[0] for m in marks] == [cfdtime[0], cfdtime[2]]
         plt.close(fig)
+
+
+class TestFilterEvents:
+    def test_first_n(self):
+        df = make_cfd_events([1, 2, 3, 4])
+        assert len(pixie16.plot.filter_events(df, 2)) == 2
+        assert pixie16.plot.filter_events(df, 2)["trace"].tolist()[0][300] == 101
+
+    def test_random_n(self):
+        df = make_cfd_events([1, 2, 3, 4])
+        assert len(pixie16.plot.filter_events(df, 3, randomize=True)) == 3
+
+    def test_all(self):
+        df = make_cfd_events([1, 2])
+        assert pixie16.plot.filter_events(df) is df
+        assert len(pixie16.plot.filter_events(df, 10)) == 2
+
+
+class TestEnergySums:
+    def settings(self):
+        return FakeSettings(SlowFilterRange=1, SlowLength=[20], SlowGap=[10])
+
+    def stats(self):
+        return {"live_time": {0: 1.0}}
+
+    def events(self, n=3, M=1000):
+        traces = []
+        for i in range(n):
+            trace = np.full(M, 100, dtype=np.uint16)
+            trace[400 + i :] += 1000
+            traces.append(trace)
+        sums = np.array([20000, 1000, 2000], dtype=np.uint32)
+        return make_events(
+            traces,
+            Esum_trailing=np.full(n, sums[0]),
+            Esum_leading=np.full(n, sums[1]),
+            Esum_gap=np.full(n, sums[2]),
+        )
+
+    def test_plots(self):
+        fig, ax = plt.subplots()
+        pixie16.plot.energy_sums(
+            self.events(), self.settings(), self.stats(), persistent=False, ax=ax
+        )
+        assert len(ax.lines) >= 3
+        plt.close(fig)
+
+    def test_needs_energy_sums(self, capsys):
+        events = make_cfd_events([1000])
+        pixie16.plot.energy_sums(events, self.settings(), self.stats())
+        assert "energy sums" in capsys.readouterr().out
+
+    def test_different_trace_lengths(self, capsys):
+        events = self.events()
+        events = pd.concat([events, self.events(M=500)], ignore_index=True)
+        pixie16.plot.energy_sums(events, self.settings(), self.stats())
+        assert "different lengths" in capsys.readouterr().out

@@ -16,14 +16,14 @@ Key Features
 Typical Usage
 -------------
 >>> import pixie16.plot as plot
->>> filtered_events = plot.filter_events(events, N=1000, randomize=True)
+>>> df = pixie16.read.read_list_mode_data(files)
+>>> filtered_events = plot.filter_events(df, N=1000, randomize=True)
 >>> plot.create_title_page("Analysis Report", pdf=pdf_pages)
 """
 
 from __future__ import annotations
 
 from functools import wraps
-import random
 from typing import Union, Optional
 from collections.abc import Sequence, Iterable
 import warnings
@@ -34,24 +34,25 @@ import matplotlib
 from matplotlib import pyplot as plt
 from matplotlib.colors import LogNorm
 from matplotlib.backends.backend_pdf import PdfPages
+import pandas as pd
 from rich import print
 
 from .analyze import calculate_CFD
-from .read import Event, Settings, Stats
+from .read import Settings, Stats, traces as get_traces
 
 
 DATA_POINTS_PER_FPGA_CYCLE = 5
 
 
 def filter_events(
-    events: Iterable[Event], N: int | None = None, randomize: bool = False
-) -> Iterable[Event]:
+    events: pd.DataFrame, N: int | None = None, randomize: bool = False
+) -> pd.DataFrame:
     """Select a subset of events for plotting or analysis.
 
     Parameters
     ----------
-    events : Iterable[Event]
-        Collection of PIXIE-16 events to filter.
+    events : pandas.DataFrame
+        Events, as returned by ``read.read_list_mode_data``.
     N : int, optional
         Maximum number of events to select. If None, returns all events.
     randomize : bool, default=False
@@ -59,8 +60,8 @@ def filter_events(
 
     Returns
     -------
-    Iterable[Event]
-        Filtered collection of events.
+    pandas.DataFrame
+        The selected events.
 
     Warnings
     --------
@@ -74,8 +75,8 @@ def filter_events(
 
     if N_events > N:
         if randomize:
-            return random.sample(events, N)
-        return events[:N]
+            return events.sample(N)
+        return events.iloc[:N]
 
     print(
         f"[orange3]WARNING[/] plotting: got less events than requested for plotting {N_events} < {N}"
@@ -309,7 +310,7 @@ def MCA(
 
 
 def CFD(
-    events: Iterable[Event],
+    events: pd.DataFrame,
     setting: Settings,
     w: float = 0.3125,
     N: int | None = None,
@@ -326,8 +327,8 @@ def CFD(
     ----------
 
     events
-        List of events (perhaps already filtered) from read.read_list_mode_data()
-        Need to be from a single channel.
+        DataFrame of events (perhaps already filtered) from
+        read.read_list_mode_data(). Need to be from a single channel.
     setting
         A read.Settings object
     w
@@ -354,7 +355,7 @@ def CFD(
 
     events = filter_events(events, N, randomize)
 
-    channels = {e.channel for e in events}
+    channels = set(events["channel"].tolist())
     if len(channels) != 1:
         print(
             "[red]ERROR[/] Can only plot CFD for events from a single channel at the moment"
@@ -377,12 +378,10 @@ def CFD(
     D = [5]
     L = [1]
 
-    traces = [e.trace for e in events]
-    for t in traces:
-        if t is None:
-            print("[red]ERROR[/] Missing trace...skip plotting")
-            return
-    traces = np.asarray(traces)
+    if "trace" not in events.columns or events["trace"].isna().any():
+        print("[red]ERROR[/] Missing trace...skip plotting")
+        return
+    traces = get_traces(events)
 
     T = np.linspace(0, 2 * (traces.shape[1] - 1), traces.shape[1])  # in ns
 
@@ -431,7 +430,7 @@ def CFD(
 
 
 def energy_sums(
-    events: Iterable[Event],
+    events: pd.DataFrame,
     setting: Settings,
     stats: Stats,
     N: int | None = None,
@@ -450,7 +449,8 @@ def energy_sums(
     ----------
 
     events
-        List of events (perhaps already filtered) from read.read_list_mode_data()
+        DataFrame of events (perhaps already filtered) from
+        read.read_list_mode_data()
     setting
         A read.Settings object
     N
@@ -471,7 +471,14 @@ def energy_sums(
 
     events = filter_events(events, N, randomize)
 
-    channels = {e.channel for e in events}
+    channels = set(events["channel"].tolist())
+
+    if "Esum_trailing" not in events.columns:
+        print("[red]ERROR[/] Raw energy sums must be anabled in the PIXIE-16")
+        return
+    if "trace" not in events.columns:
+        print("[red]ERROR[/] Missing traces...skip plotting")
+        return
 
     # create axis if it doesn't exist yet
     ax_orig = ax
@@ -479,39 +486,30 @@ def energy_sums(
         fig, ax = plt.subplots()
 
     # align data
-    Ls, Gs, ch, trace, trailsum, gapsum, leadsum = [], [], [], [], [], [], []
-
+    good = events[~events["CFD_error"].to_numpy(dtype=bool)]
     slow_filter_range = setting.get_by_name("SlowFilterRange")
-    for e in events:
-        if e.CFD_error == 0:
-            # convert Ls and Gs into number of data points
-            Ls.append(
-                int(
-                    setting.get_by_name("SlowLength")[e.channel]
-                    * (2**slow_filter_range)
-                    * 10
-                    / 2
-                )
-            )
-            Gs.append(
-                int(
-                    setting.get_by_name("SlowGap")[e.channel]
-                    * (2**slow_filter_range)
-                    * 10
-                    / 2
-                )
-            )
-            ch.append(e.channel)
-            trace.append(e.trace)
-            trailsum.append(e.Esum_trailing)
-            gapsum.append(e.Esum_gap)
-            leadsum.append(e.Esum_leading)
-
-    trace = np.array(trace)
+    slow_length = setting.get_by_name("SlowLength")
+    slow_gap = setting.get_by_name("SlowGap")
+    ch = good["channel"].tolist()
+    # convert Ls and Gs into number of data points
+    Ls = [int(slow_length[c] * (2**slow_filter_range) * 10 / 2) for c in ch]
+    Gs = [int(slow_gap[c] * (2**slow_filter_range) * 10 / 2) for c in ch]
+    trailsum = good["Esum_trailing"].tolist()
+    gapsum = good["Esum_gap"].tolist()
+    leadsum = good["Esum_leading"].tolist()
     try:
-        t = np.linspace(0, 2 * (trace.shape[1] - 1), trace.shape[1])  # in ns
-    except IndexError:
+        trace = get_traces(good)
+    except ValueError:
+        print("[red]ERROR[/] The traces have different lengths...skip plotting")
+        if ax_orig is None:
+            plt.close(fig)
         return
+
+    if trace.shape[1] == 0:
+        if ax_orig is None:
+            plt.close(fig)
+        return
+    t = np.linspace(0, 2 * (trace.shape[1] - 1), trace.shape[1])  # in ns
     IDX = np.arange(0, trace.shape[0], 1)
     if len(trailsum) == 0:
         print("[red]ERROR[/] Raw energy sums must be anabled in the PIXIE-16")
