@@ -377,9 +377,11 @@ def CFD(
     # expects microseconds
     Lf = int(setting.get_by_name("FastLength")[channel]) * 0.01
     Gf = int(setting.get_by_name("FastGap")[channel]) * 0.01
-    FFth = setting.get_by_name("FastThresh")[
-        channel
-    ]  # TODO: check scaling, perhaps x/L*5
+    # FastThresh is compared with the sums of the fast filter, while
+    # calculate_CFD normalises the fast filter by FastLength
+    FFth = setting.get_by_name("FastThresh")[channel] / int(
+        setting.get_by_name("FastLength")[channel]
+    )
 
     # parameters needed for CFD calculation
     w = [w]

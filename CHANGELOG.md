@@ -172,6 +172,9 @@ between processes instead of lists of `Event` objects, which makes
   the fast filter. The calculated energies are the same, except for
   traces that are too short for the energy filter, which no longer get
   an energy from the baseline padding beyond the end of the trace
+- `plot.CFD` draws the fast filter threshold at FastThresh/FastLength:
+  the filter is normalised by FastLength, while the Pixie-16 compares
+  FastThresh with the sums
   instead of 0.6 s
 - A task that failed once no longer turns a finished pipeline back to
   PANICKING when its error or status report arrives after the last

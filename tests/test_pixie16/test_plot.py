@@ -97,6 +97,9 @@ class TestCFD:
         # FPGA cycles = 145 samples are NaN
         assert len(ff[0].get_ydata()) == 500
         assert np.isnan(ff[0].get_ydata()).sum() == (2 * 10 + 10 - 1) * 5
+        # FastThresh is compared with the sums, the filter is normalised by L
+        threshold = [line for line in ax.lines if line.get_label() == "FF Threshold"]
+        assert threshold[0].get_ydata()[0] == 100 / 10
         plt.close(fig)
 
     def test_cfd_marks_stay_with_their_trace(self):
@@ -105,7 +108,8 @@ class TestCFD:
         _, cfdtime, _, _ = pixie16.analyze.calculate_CFD(
             pixie16.read.traces(events),
             CFD_threshold=10,
-            FF_threshold=100,
+            # FastThresh / FastLength
+            FF_threshold=10,
             Lf=0.1,
             Gf=0.1,
             w=0.3125,
