@@ -53,7 +53,7 @@ PARAMETERS = {
     "tau": ("Energy filter", "Tau (µs)", 0.001, 10_000),
     "cfd": ("CFD", "CFD trigger", None, None),
     "cfd_threshold": ("CFD", "CFDThresh", CFDTHRESH_MIN, CFDTHRESH_MAX),
-    "cfd_w": ("CFD", "w", 0, 1),
+    "cfd_w": ("CFD", "w", 0, 4),
     "cfd_B": ("CFD", "B (samples)", 1, 100),
     "cfd_D": ("CFD", "D (samples)", 1, 100),
     "cfd_L": ("CFD", "L (samples)", 1, 100),
@@ -149,6 +149,10 @@ class FilterView(QWidget):
                 if name in ("trigger_threshold", "tau", "cfd_w"):
                     widget = QDoubleSpinBox()
                     widget.setDecimals(3)
+                    if name == "cfd_w":
+                        # the firmware uses binary fractions (e.g. 5/16)
+                        widget.setDecimals(6)
+                        widget.setSingleStep(1 / 16)
                 else:
                     widget = QSpinBox()
                 widget.setRange(minimum, maximum)

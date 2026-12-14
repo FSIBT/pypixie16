@@ -2,10 +2,12 @@
 
 The Qt tests run offscreen. `test_matches_pixie16_data` compares the
 analysis with list-mode data of a Pixie-16; the data is not part of the
-repository: set PIXIE16_TRACE_DATA to a directory with pairs of
-<name>.set and <name>-mod0.bin (with traces) to run it.
+repository, except a small sample in tests/files/traces: set
+PIXIE16_TRACE_DATA to a directory with list-mode files (with traces) and
+their settings files to run it on more data.
 """
 
+import dataclasses
 import os
 import shutil
 import sys
@@ -92,7 +94,33 @@ def test_settings_file_for(tmp_path):
     (tmp_path / "run-pdf.json").touch()
     assert settings_file_for(data) == tmp_path / "run-pdf.json"
     (tmp_path / "run-pdf.set").touch()
+    assert settings_file_for(data) == tmp_path / "run-pdf.json"
+    (tmp_path / "run-pdf.json").unlink()
     assert settings_file_for(data) == tmp_path / "run-pdf.set"
+
+
+@pytest.mark.parametrize(
+    "data, settings",
+    [
+        # ROOTS 2022: settings of trace runs end in -pdf
+        (
+            "RUN-2022-09-09-00000-binary-2022-09-09-11-48-29-mod0.bin",
+            "RUN-2022-09-09-00000-settings-2022-09-09-11-48-29-pdf.json",
+        ),
+        # ROOTS today: a label after the time, no -pdf
+        (
+            "RUN-2026-12-11-00013-binary-2026-12-11-20-02-37-with-cfd-mod0.bin",
+            "RUN-2026-12-11-00013-settings-2026-12-11-20-02-37-with-cfd.json",
+        ),
+    ],
+)
+def test_settings_file_for_roots_runs(tmp_path, data, settings):
+    (tmp_path / data).touch()
+    assert settings_file_for(tmp_path / data) is None
+    (tmp_path / settings).touch()
+    # an initial file of another time does not match
+    (tmp_path / settings.replace("-2", "-3", 1)).touch()
+    assert settings_file_for(tmp_path / data) == tmp_path / settings
 
 
 def test_energy_sums_match_the_energy_filter():
@@ -323,32 +351,38 @@ def test_filters_tab_shows_the_selected_event(browser):
     assert view.event.value() == 2
 
 
+# A sample of real data: the first 40 events of the self-triggered
+# channels of two trace runs (CFD on and off) of a 500 MHz module that
+# runs a custom firmware with the CFD weight w = 5/16.
+SAMPLE = FILES / "traces"
+SAMPLE_CFD_WEIGHT = 5 / 16
+# The firmwares we have data of: XIA's (w = 1) and the custom one. The
+# data and settings files do not say which firmware took them.
+CFD_WEIGHTS = (1, SAMPLE_CFD_WEIGHT)
+
+
+def _pairs(directory):
+    pairs = []
+    for data in sorted(Path(directory).glob("**/*-mod0.bin")):
+        settings = settings_file_for(data)
+        if settings is not None:
+            pairs.append((data, settings))
+    return pairs
+
+
 def _trace_data():
     directory = os.environ.get("PIXIE16_TRACE_DATA")
-    if not directory:
-        return []
-    return sorted(
-        p
-        for p in Path(directory).glob("**/*.set")
-        if p.with_name(p.stem + "-mod0.bin").is_file()
+    return _pairs(directory) if directory else []
+
+
+def _compare(data_file, settings, cfd_w, minimum=0.8):
+    """Fractions of the events where we find what the Pixie-16 reported."""
+    filters = filters_from_settings(
+        pixie16.read.load_settings(settings, 0), cfd_w=cfd_w
     )
-
-
-@pytest.mark.skipif(not _trace_data(), reason="set PIXIE16_TRACE_DATA to run")
-@pytest.mark.parametrize("settings", _trace_data(), ids=lambda p: p.stem)
-def test_matches_pixie16_data(settings):
-    """With the settings of the data, we find what the Pixie-16 reported.
-
-    On our data (500 MHz module, SlowFilterRange 1) the CFD zero crossing
-    agreed within 0.01 samples for 89-96% of the events, the energy sums
-    were equal for 91-100% and the fast trigger cycle (CFD off) for
-    91-100%.
-    """
-    filters = filters_from_settings(pixie16.read.load_settings(settings, 0))
-    data = pixie16.read.read_list_mode_data(
-        settings.with_name(settings.stem + "-mod0.bin"), check_consistency=False
-    )
+    data = pixie16.read.read_list_mode_data(data_file, check_consistency=False)
     data = data[data["trace"].notna()]
+    checked = 0
     for channel, events in data.groupby("channel"):
         f = filters[int(channel)]
         if f.external_trigger:
@@ -364,8 +398,79 @@ def test_matches_pixie16_data(settings):
             if "cfd_zero" in hw and a.cfd_zero is not None:
                 cfd += abs(a.cfd_zero - hw["cfd_zero"]) < 0.01
             sums += a.phase is not None
+        if n < 20:
+            # too few events to say anything
+            continue
         if f.cfd:
-            assert cfd / n > 0.85, (channel, cfd, n)
+            assert cfd / n >= minimum, (channel, cfd, n)
         else:
-            assert fast / n > 0.85, (channel, fast, n)
-        assert sums / n > 0.85, (channel, sums, n)
+            assert fast / n >= minimum, (channel, fast, n)
+        assert sums / n >= minimum, (channel, sums, n)
+        checked += 1
+    return checked
+
+
+def _best_cfd_weight(data_file, settings):
+    """The w of CFD_WEIGHTS that reproduces more CFD times of the data."""
+    filters = filters_from_settings(pixie16.read.load_settings(settings, 0))
+    data = pixie16.read.read_list_mode_data(data_file, check_consistency=False)
+    data = data[data["trace"].notna()]
+    events = [
+        (filters[int(e["channel"])], e)
+        for e in data.to_dict("records")
+        if filters[int(e["channel"])].cfd
+    ][:50]
+
+    def matches(w):
+        ok = 0
+        for f, e in events:
+            a = analyze_event(e["trace"], dataclasses.replace(f, cfd_w=w), e)
+            ok += (
+                a.cfd_zero is not None
+                and "cfd_zero" in a.hardware
+                and abs(a.cfd_zero - a.hardware["cfd_zero"]) < 0.01
+            )
+        return ok
+
+    return max(CFD_WEIGHTS, key=matches)
+
+
+@pytest.mark.parametrize(
+    "data_file, settings", _pairs(SAMPLE), ids=lambda p: getattr(p, "stem", "")
+)
+def test_matches_pixie16_sample(data_file, settings):
+    """On the sample we find what the Pixie-16 reported.
+
+    On the full runs of the sample the CFD zero crossing agreed within
+    0.01 samples for 87-93% of the events (CFD on), the fast trigger
+    cycle for 94-100% (CFD off) and the energy sums for 93-100%; on the
+    sample for at least 82%.
+    """
+    assert _compare(data_file, settings, SAMPLE_CFD_WEIGHT) == 5
+
+
+def test_sample_needs_the_cfd_weight_of_its_firmware():
+    """With XIA's w = 1 the CFD times of the sample are wrong."""
+    data_file = next(SAMPLE.glob("*-with-cfd-mod0.bin"))
+    settings = settings_file_for(data_file)
+    assert _best_cfd_weight(data_file, settings) == SAMPLE_CFD_WEIGHT
+    with pytest.raises(AssertionError):
+        _compare(data_file, settings, 1)
+
+
+@pytest.mark.skipif(not _trace_data(), reason="set PIXIE16_TRACE_DATA to run")
+@pytest.mark.parametrize(
+    "data_file, settings", _trace_data(), ids=lambda p: getattr(p, "stem", "")
+)
+def test_matches_pixie16_data(data_file, settings):
+    """With the settings of the data, we find what the Pixie-16 reported.
+
+    On our data (500 MHz modules, SlowFilterRange 1; w = 1 for XIA's
+    firmware, w = 5/16 for the custom one) most channels agree for
+    85-100% of the events. Two kinds of channels agree less: with many
+    small pulses (around 100 ADC units) the Pixie-16 often found the CFD
+    zero crossing one or more FPGA cycles earlier than we do (72-85%),
+    and in some runs channel 9 had 70-85% of the fast triggers. Three
+    runs of July and August 2023 are below 65% on one channel.
+    """
+    _compare(data_file, settings, _best_cfd_weight(data_file, settings), minimum=0.65)

@@ -132,7 +132,7 @@ class ChannelFilters:
 FILTER_FIELDS = [f.name for f in fields(ChannelFilters)]
 
 
-def filters_from_settings(settings) -> list[ChannelFilters]:
+def filters_from_settings(settings, cfd_w: float | None = None) -> list[ChannelFilters]:
     """The filter settings of each channel of a module.
 
     Parameters
@@ -140,6 +140,10 @@ def filters_from_settings(settings) -> list[ChannelFilters]:
     settings
         A settings object of `pixie16.read.load_settings` (from a .set or
         a JSON file)
+    cfd_w
+        The CFD weight of the firmware. The settings do not contain it;
+        by default it comes from the config file
+        (`pixie16.config.cfd_weight`, 1 for XIA's firmware).
 
     Returns
     -------
@@ -158,6 +162,11 @@ def filters_from_settings(settings) -> list[ChannelFilters]:
         if isinstance(values, list) and ch < len(values):
             return values[ch]
         return default
+
+    if cfd_w is None:
+        from pixie16.config import cfd_weight
+
+        cfd_w = cfd_weight()
 
     result = []
     for ch, params in enumerate(channels):
@@ -181,6 +190,7 @@ def filters_from_settings(settings) -> list[ChannelFilters]:
                 cfd=bool(csra >> CSRA_CFD_BIT & 1),
                 external_trigger=bool(csra >> CSRA_FTRIGSEL_BIT & 1),
                 cfd_threshold=int(raw("CFDThresh", ch, d.cfd_threshold)),
+                cfd_w=cfd_w,
                 trace_delay=(
                     int(round(trace_delay * fpga_mhz / ffr))
                     if trace_delay is not None
@@ -203,9 +213,11 @@ def module_from_filename(filename) -> int:
 def settings_file_for(filename):
     """The settings file saved next to a list-mode file, None if there is none.
 
-    The Pixie-16 GUIs of pypixie16 and ROOTS save `<name>.set` (or .json)
-    next to `<name>-mod<N>.bin`, and also `<name>.bin` next to
-    `<name>.set`.
+    The Pixie-16 GUIs of pypixie16 and ROOTS save `<name>.json` (older
+    versions `<name>.set`) next to `<name>-mod<N>.bin`, and also
+    `<name>.bin` next to `<name>.set`. Newer ROOTS versions save
+    `<run>-binary-<time>[-<label>]-mod<N>.bin` next to
+    `<run>-settings-<time>[-<label>].json` (or `...-<kind>.json`).
     """
     from pathlib import Path
 
@@ -216,10 +228,21 @@ def settings_file_for(filename):
     if sep and number.isdigit():
         stems.insert(0, head)
     for s in stems:
-        for suffix in (".set", ".json"):
+        for suffix in (".json", ".set"):
             candidate = path.with_name(s + suffix)
             if candidate.is_file():
                 return candidate
+    for s in stems:
+        if "-binary-" not in s:
+            continue
+        settings = s.replace("-binary-", "-settings-")
+        for suffix in (".json", ".set"):
+            candidate = path.with_name(settings + suffix)
+            if candidate.is_file():
+                return candidate
+            candidates = sorted(path.parent.glob(f"{settings}-*{suffix}"))
+            if candidates:
+                return candidates[0]
     return None
 
 

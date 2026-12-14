@@ -66,6 +66,14 @@ path to the firmware that should be used (here multiple configuration
 can be saved by using "Firmware.\<name\>" as additional header and the
 path to where the data should be stored.
 
+A firmware section can also set `CFDWeight`, the weight w of the CFD
+(eq. 3-5 of the manual) that the firmware uses. XIA's firmware of the
+500 MHz modules uses w = 1, the default; custom firmware can use
+another binary fraction, e.g. `CFDWeight = 0.3125` for w = 5/16. The
+weight is not in the data or settings files, so the binary browser and
+the scope take it from the `[Firmware.default]` section to calculate the
+CFD as the Pixie-16 does.
+
 ## First steps
 
 The quickest way to get going is `pixie16-scope` (see

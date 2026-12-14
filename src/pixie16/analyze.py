@@ -234,8 +234,34 @@ FAST_TRIGGER_LATENCY = 7  # FPGA cycles
 CFD_TRIGGER_OFFSET = -10  # FPGA cycles, plus FastLength + FastGap
 
 # The CFD parameters that the firmware of the 500 MHz modules uses
-# (manual Table 3-4)
+# (manual Table 3-4). Custom firmware can use another weight w, see
+# `pixie16.config.cfd_weight`.
 CFD_PARAMETERS_500MHZ = {"w": 1, "B": 5, "D": 5, "L": 1}
+
+
+def _cfd_weight(values, w):
+    """Multiply integer values by the CFD weight w as the FPGA does.
+
+    The firmware multiplies by a binary fraction with shifts, each
+    rounded down: w = 5/16 gives floor(x/4) + floor(x/16). Our data of a
+    firmware with w = 5/16 only agree with this, not with 5*x/16. A w
+    that is not a binary fraction (only for trying values offline) is
+    applied in floating point.
+    """
+    from fractions import Fraction
+
+    fraction = Fraction(w).limit_denominator(2**20)
+    denominator = fraction.denominator
+    if fraction != w or denominator & (denominator - 1) or fraction < 0:
+        return w * values
+    whole, rest = divmod(fraction.numerator, denominator)
+    result = whole * values
+    shift = denominator.bit_length() - 1
+    for bit in range(shift):
+        if rest >> bit & 1:
+            # arithmetic shift: rounds down, also for negative values
+            result = result + (values >> (shift - bit))
+    return result
 
 
 def expected_trigger_index(
@@ -388,8 +414,10 @@ def calculate_CFD(
         CFD weight, B, delay and length of eq. 3-5 (B, D and L in 2 ns
         samples). The defaults are the values the firmware of the
         500 MHz modules uses (Table 3-4, also in
-        `CFD_PARAMETERS_500MHZ`); other values can be used to try other
-        CFD settings offline.
+        `CFD_PARAMETERS_500MHZ`); custom firmware can use another w
+        (`pixie16.config.cfd_weight`). As on the FPGA, a w that is a
+        binary fraction is applied with shifts that round down. Other
+        values can be used to try other CFD settings offline.
     Nbkgd : int, default=10
         Number of background samples for noise checking.
     FF_delay : int, default=5
@@ -461,7 +489,7 @@ def calculate_CFD(
         cumulative = _cumulative_sum(traces)
         # sum of the L+1 points that start at each position
         S = cumulative[:, L + 1 :] - cumulative[:, : -(L + 1)]
-        CFD[:, first:] = w * (S[:, B + D : B + D + n] - S[:, D : D + n]) - (
+        CFD[:, first:] = _cfd_weight(S[:, B + D : B + D + n] - S[:, D : D + n], w) - (
             S[:, B : B + n] - S[:, :n]
         )
 

@@ -29,6 +29,7 @@ SPFPGAConfigFile = <signal processing FPGA firmware>
 DSPCodeFile = <DSP code file>
 DSPVarFile = <DSP variable file>
 SettingFile = <default module settings>
+CFDWeight = <optional: CFD weight w of the firmware, default 1>
 """
 
 import configparser
@@ -159,6 +160,40 @@ def load_config(section_name: str) -> list[Path]:
         )
 
     return paths
+
+
+def cfd_weight(section_name: str = "default") -> float:
+    """The CFD weight w of the firmware in a section of the config file.
+
+    XIA's firmware of the 500 MHz modules uses w = 1; custom firmware
+    can use another weight, set with the optional key CFDWeight of the
+    section [Firmware.<section_name>], e.g. ``CFDWeight = 0.3125``. The
+    list-mode data and settings files do not say which firmware took
+    them.
+
+    Returns
+    -------
+    float
+        The weight, 1 if the section or the key is missing.
+
+    Raises
+    ------
+    ConfigError
+        If CFDWeight is not a positive number.
+    """
+    value = config.get(f"Firmware.{section_name}", "CFDWeight", fallback=None)
+    if value is None:
+        return 1.0
+    try:
+        weight = float(value)
+    except ValueError:
+        weight = -1.0
+    if not weight > 0:
+        raise ConfigError(
+            f"CFDWeight in [Firmware.{section_name}] of {inifile} must be a"
+            f" positive number, not {value!r}"
+        )
+    return weight
 
 
 def list_firmware() -> None:

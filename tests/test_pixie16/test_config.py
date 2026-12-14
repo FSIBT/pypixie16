@@ -71,3 +71,20 @@ def test_load_config_missing_key(ini, tmp_path):
 
     with pytest.raises(config.ConfigError, match="missing: DSPVarFile"):
         config.load_config("test")
+
+
+def test_cfd_weight(ini):
+    # XIA's firmware
+    assert config.cfd_weight() == 1
+    ini.read_dict({"Firmware.default": {"SettingFile": "x.set"}})
+    assert config.cfd_weight() == 1
+    ini.read_dict({"Firmware.custom": {"CFDWeight": "0.3125"}})
+    assert config.cfd_weight("custom") == 0.3125
+    assert config.cfd_weight() == 1
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "abc"])
+def test_cfd_weight_invalid(ini, value):
+    ini.read_dict({"Firmware.default": {"CFDWeight": value}})
+    with pytest.raises(config.ConfigError):
+        config.cfd_weight()

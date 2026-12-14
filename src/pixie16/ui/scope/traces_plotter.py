@@ -45,6 +45,7 @@ from ...analyze import (
     CFD_PARAMETERS_500MHZ,
     default_peak_sample,
 )
+from ...config import cfd_weight
 from .traces_replay import TraceReplayWidget, StoredTrace
 from .coincidence_logic_tab import CoincidenceLogicTab
 from .persistence_histogram import PersistenceHistogram
@@ -2272,9 +2273,10 @@ class TracesPlotter(QWidget):
                 FF_threshold=self._fast_filter_threshold(),
                 Lf=fast_L * 0.01,
                 Gf=fast_G * 0.01,
-                # w, B, D and L are fixed by the firmware; CFDDelay and
+                # w, B, D and L are fixed by the firmware (w can differ
+                # in custom firmware, see the config file); CFDDelay and
                 # CFDScale are not used by the 500 MHz modules
-                **CFD_PARAMETERS_500MHZ,
+                **{**CFD_PARAMETERS_500MHZ, "w": cfd_weight()},
             )
             if cfd_result is not None and len(cfd_result) > 0:
                 return cfd_result[0]

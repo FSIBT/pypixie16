@@ -369,7 +369,9 @@ class TestAlignment:
                 assert np.all(np.isnan(CFD[:, p]))
                 continue
             k = p - L
-            expected = w * (S(k) - S(k - B)) - (S(k - D) - S(k - D - B))
+            # w = 1/2 is one shift on the FPGA, which rounds down
+            weighted = np.floor(w * (S(k) - S(k - B)))
+            expected = weighted - (S(k - D) - S(k - D - B))
             assert CFD[:, p] == pytest.approx(expected)
 
     def test_CFD_time_near_pulse(self):
@@ -493,3 +495,34 @@ class TestAlignment:
             assert e["trigger_pos"] == (trigger // d + P + 1) * d
             if e["trigger_pos"] < len(result):
                 assert energy["energy_values"][i] == result[e["trigger_pos"]]
+
+
+@pytest.mark.parametrize(
+    "w, expected",
+    [
+        # as the FPGA: shifts that round down, also for negative values
+        (5 / 16, lambda x: x // 4 + x // 16),
+        (1, lambda x: x),
+        (2.5, lambda x: 2 * x + x // 2),
+        # not a binary fraction: floating point
+        (0.3, lambda x: 0.3 * x),
+    ],
+)
+def test_cfd_weight(w, expected):
+    from pixie16.analyze import _cfd_weight
+
+    x = np.arange(-100, 101, dtype=np.int64)
+    np.testing.assert_array_equal(_cfd_weight(x, w), expected(x))
+
+
+def test_calculate_CFD_weight_rounds_down():
+    """w = 5/16 rounds each shift down, which moves the zero crossing."""
+    trace = np.full(100, 100, dtype=np.int64)
+    trace[50:] += np.array([3, 17, 40, 41, 37, 30, 22, 15, 9, 5] * 5)
+    cfd_shift, *_ = pixie16.analyze.calculate_CFD(trace, w=5 / 16)
+    cfd_float, *_ = pixie16.analyze.calculate_CFD(trace, w=0.3125000001)
+    valid = ~np.isnan(cfd_shift)
+    # two shifts each round down by less than 1
+    difference = cfd_float[valid] - cfd_shift[valid]
+    assert np.all((difference > -1e-6) & (difference < 2))
+    assert difference.max() > 0.1

@@ -152,14 +152,27 @@ between processes instead of lists of `Event` objects, which makes
   the CFD parameters w, B, D and L) can be changed, limited as XIA's SDK
   does. The tab shows what the Pixie-16 reported for the event (fast
   trigger, CFD time, energy sums and energy) next to the calculated
-  values: with the settings of the data, the CFD zero crossing agreed
-  within 0.01 samples for 89-96% of the events of our data and the
-  energy sums were equal for 91-100%
+  values: with the settings of the data and the w of the firmware, the
+  CFD zero crossing (within 0.01 samples), the fast trigger and the
+  energy sums agreed for 85-100% of the events of most channels of our
+  data (72-85% for channels with many small pulses, where the Pixie-16
+  often found the CFD zero crossing a cycle earlier)
 - pixie16-binary-browser: the Settings menu loads the parameters of all
   channels from a settings file (.set or .json) and resets them to it
-  ("Reset to settings file"). A settings file next to the data
-  (`<name>.set` for `<name>-mod<N>.bin`) is loaded when the data is
-  opened
+  ("Reset to settings file"). A settings file next to the data is
+  loaded when the data is opened: `<name>.json` or `<name>.set` for
+  `<name>-mod<N>.bin`, and `<run>-settings-<time>[-<label>].json` for
+  ROOTS' `<run>-binary-<time>[-<label>]-mod<N>.bin`
+- The config file can give the CFD weight w of a firmware
+  (`CFDWeight` in a `[Firmware.<name>]` section, read with
+  `pixie16.config.cfd_weight`; default 1, XIA's firmware). The binary
+  browser and the scope use the one of `[Firmware.default]`: our custom
+  firmware uses w = 5/16, and with w = 1 almost no CFD time of its data
+  agreed
+- A small sample of list-mode data with traces (CFD on and off) and its
+  settings, of a 500 MHz module with the custom firmware, in
+  tests/files/traces; the tests compare the analysis with what the
+  Pixie-16 reported for it
 
 ### Changed
 - The binary browser and the scope's file replay use the new decoder
@@ -246,6 +259,11 @@ between processes instead of lists of `Event` objects, which makes
   task reported FINISHED
 
 ### Fixed
+- `calculate_CFD` applies a CFD weight w that is a binary fraction as
+  the FPGA does, with shifts that round down (w = 5/16 gives
+  floor(x/4) + floor(x/16)); w = 1 is unchanged. Without the rounding
+  the CFD times of data with w = 5/16 were off by up to 0.2 samples for
+  small pulses
 - `MultiplicityLeft` and `MultiplicityRight` were written into the
   wrong halves of the multiplicity masks: following Table 3-7 of the
   manual, the right neighbor goes into `MultiplicityMaskL[31:16]` and
