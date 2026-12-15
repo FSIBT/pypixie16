@@ -3,6 +3,7 @@ Usage:
   pixie16-parameter-scan [--slots <slots>] <settingfile> (<parameter> <module> <channel> <start> <stop> <step>)...
   pixie16-parameter-scan --list-parameters
   pixie16-parameter-scan (-h | --help)
+  pixie16-parameter-scan --version
 
 Loads the settingfile and then scans one or two pixie16 parameters.
 
@@ -16,17 +17,20 @@ statistics are saved in the current directory.
 
 Options:
   -h --help          Show this help.
+  --version          Show the version of pypixie16.
   --list-parameters  Print a list of all possible parameters.
   --slots <slots>    Comma separated slots of the pixie16 modules [default: 2]
 
 """
 
 import docopt
+
+from pixie16.cli import version_text
 import sys
 
 
 def main(argv: list[str] | None = None) -> None:
-    commands = docopt.docopt(__doc__, argv=argv)
+    commands = docopt.docopt(__doc__, argv=argv, version=version_text())
 
     # only import now, since some of the imports take some time
     # this way the command line feels a bit faster

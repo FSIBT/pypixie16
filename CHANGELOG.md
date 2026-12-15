@@ -109,6 +109,9 @@ between processes instead of lists of `Event` objects, which makes
   from 340 to 190 (energies of about 14000)
 
 ### Added
+- `--version` for all command line tools: prints the version of pypixie16
+  and whether the Rust extension or the Python fallback decodes the data
+  (`pixie16.cli.version_text()`)
 - `pixie16.analyze.expected_trigger_index` gives the sample of a trace
   where the trigger is, from TraceDelay and whether the CFD was on
   (manual section 4.2.3.9, page 77). On data with the CFD off, the

@@ -6,6 +6,7 @@ Usage:
   pixie16-change-setting load [--slots <slots>] <file>
   pixie16-change-setting list
   pixie16-change-setting (-h | --help)
+  pixie16-change-setting --version
 
 Boots the pixie16 and loads the setting file <file> (.set or .json).
 
@@ -23,6 +24,7 @@ stream. <module> is the module number (0, 1, ...), not the slot.
 
 Options:
   -h --help        Show this help.
+  --version        Show the version of pypixie16.
   --slots <slots>  Comma separated slots of the pixie16 modules [default: 2]
 
 """
@@ -31,6 +33,8 @@ import sys
 from pathlib import Path
 
 from docopt import docopt
+
+from pixie16.cli import version_text
 
 
 def setting_names() -> list[str]:
@@ -50,7 +54,7 @@ def parse_channels(channel: str) -> list[int]:
 
 
 def main(argv: list[str] | None = None) -> None:
-    commands = docopt(__doc__, argv=argv)
+    commands = docopt(__doc__, argv=argv, version=version_text())
 
     if commands["list"]:
         for n in setting_names():

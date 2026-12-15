@@ -200,3 +200,44 @@ def test_scan_units_are_ascii():
 
     units = {unit for _, unit, _ in scan.PARAMETERS}
     assert all(unit.isascii() for unit in units), units
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "binary_browser",
+        "change_setting",
+        "coincidence",
+        "convert_settings",
+        "live_coincidence",
+        "parameter_scan",
+        "pixie_daq",
+        "scope",
+    ],
+)
+def test_version(name, monkeypatch, capsys):
+    import importlib
+    import sys
+
+    import pixie16
+
+    module = importlib.import_module(f"pixie16.cli.{name}")
+    monkeypatch.setattr(sys, "argv", [name, "--version"])
+    with pytest.raises(SystemExit) as e:
+        module.main()
+    assert not e.value.code
+    assert capsys.readouterr().out.strip() == pixie16.cli.version_text()
+
+
+@pytest.mark.parametrize(
+    ("value", "backend"), [("1", "Python fallback"), ("", "Rust extension")]
+)
+def test_version_text_names_the_backend(value, backend, monkeypatch):
+    import pixie16
+    from pixie16.read.list_mode import columnar
+
+    pytest.importorskip("pixie16._native")
+    monkeypatch.setenv("PIXIE16_PURE_PYTHON", value)
+    monkeypatch.setattr(columnar, "BACKEND", columnar._load_backend()[0])
+    text = pixie16.cli.version_text()
+    assert text == f"pypixie16 {pixie16.__version__} ({backend})"

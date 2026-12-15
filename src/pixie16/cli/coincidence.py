@@ -2,14 +2,20 @@
 
 Usage:
   pixie16-coincidence [<setting_filename>]
+  pixie16-coincidence --version
+
+Options:
+  --version  Show the version of pypixie16.
 
 """
 
 from docopt import docopt
 
+from pixie16.cli import version_text
+
 
 def main():
-    commands = docopt(__doc__)
+    commands = docopt(__doc__, version=version_text())
 
     from pathlib import Path
     import sys

@@ -3,6 +3,7 @@
 Usage:
   pixie16-convert-settings FILENAME [MODULE ...] [options]
   pixie16-convert-settings -h | --help
+  pixie16-convert-settings --version
 
 Arguments:
   FILENAME   Name of the .set settings file to be converted
@@ -10,6 +11,7 @@ Arguments:
 
 Options:
   -h --help        Show this screen.
+  --version        Show the version of pypixie16.
   --metadata=FILE  Copy the metadata (hardware information) from this
                    .json settings file; .set files do not contain it.
 
@@ -24,11 +26,13 @@ import sys
 
 from docopt import docopt
 
+from pixie16.cli import version_text
+
 
 def main(argv: list[str] | None = None) -> None:
     from pixie16.read.settings.old_settings_class import convert_old_settings
 
-    commands = docopt(__doc__, argv=argv)
+    commands = docopt(__doc__, argv=argv, version=version_text())
 
     filename = commands["FILENAME"]
     if not filename.endswith(".set"):

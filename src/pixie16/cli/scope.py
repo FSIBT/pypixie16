@@ -4,9 +4,11 @@ Pixie16 Scope - Real-time visualization and parameter control for PIXIE-16 modul
 Usage:
   pixie16-scope [--dummy] [--slot <N>] [--channels <list>]
   pixie16-scope (-h | --help)
+  pixie16-scope --version
 
 Options:
   -h --help          Show this help.
+  --version          Show the version of pypixie16.
   --dummy            Use dummy data for testing without hardware
   --slot <N>         Physical slot of the module in the PXI crate [default: 2]
   --channels <list>  Comma separated channels to display [default: 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]
@@ -14,12 +16,14 @@ Options:
 
 from docopt import docopt
 
+from pixie16.cli import version_text
+
 
 def main(argv: list[str] | None = None):
     import sys
     import traceback
 
-    commands = docopt(__doc__, argv=argv)
+    commands = docopt(__doc__, argv=argv, version=version_text())
 
     try:
         slot = int(commands["--slot"])
