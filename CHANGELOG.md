@@ -6,13 +6,18 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-12-23
+
 List-mode data is decoded into one array per field by a new columnar
 decoder, written in Rust with a numpy fallback. `read_list_mode_data`
 is about 600 times faster (about 2 GB/s instead of 3 MB/s) and needs
 much less memory. See the new documentation page "Reading list-mode
 data". The pipeline tasks pass tables of events (pyarrow.Table)
 between processes instead of lists of `Event` objects, which makes
-`LoadFiles` about 100 times faster.
+`LoadFiles` about 100 times faster. The trace filters in `pixie16.analyze`
+return outputs aligned with the trace and find the CFD trigger and the
+energy as the Pixie-16 does, and the binary browser shows them for
+each event.
 
 ### Breaking changes
 - `read_list_mode_data` returns compact dtypes instead of int64/object
@@ -198,6 +203,11 @@ between processes instead of lists of `Event` objects, which makes
   (`pixie16.pipeline.task.compact_table`): pickle sent each slice with
   the buffers of the whole table, so `LoadFiles` sent every batch with
   its whole decoded block (about 20 times the data)
+- Chains that start with `LoadFiles` limit the messages queued between
+  their tasks (`Task.HIGH_WATER_MARK`, 4 for `LoadFiles`), so
+  `LoadFiles` waits when the next task falls behind instead of
+  buffering the whole run: 1.3 GB instead of 18 GB of memory for a
+  470 MB run, at the same speed. Live chains keep ZMQ's default
 - Faster startup on Python 3.15+ only: modules that are not always
   needed are imported when they are first used (`__lazy_modules__`,
   PEP 810); older versions ignore this and import them as before.
