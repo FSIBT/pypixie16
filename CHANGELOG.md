@@ -148,9 +148,10 @@ each event.
   fallback is used; `PIXIE16_PURE_PYTHON=1` forces the numpy fallback
 - Wheels with the compiled extension (abi3, Python 3.11 and later) for
   Linux (manylinux and musllinux, x86_64 and aarch64), Windows (x86_64
-  and arm64) and macOS (arm64 and x86_64), and a pure-Python wheel for
-  other platforms. Building from source needs a Rust toolchain for the
-  extension; without one, pypixie16 installs with the numpy fallback
+  and arm64) and macOS (arm64, and x86_64 for macOS 10.12 and newer),
+  and a pure-Python wheel for other platforms. Building from source
+  needs a Rust toolchain for the extension; without one, pypixie16
+  installs with the numpy fallback
 - pixie16-binary-browser: a "Filters" tab shows the fast filter, the CFD
   and the energy filter of one event below its trace, aligned sample by
   sample, with the fast trigger, the CFD zero crossing and the energy
