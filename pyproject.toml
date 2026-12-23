@@ -107,6 +107,8 @@ where = ["src"]
 # The extension uses the limited API (abi3), so one wheel per platform,
 # built for CPython 3.11, works for all later versions as well.
 build = "cp311-*"
+# 32-bit Windows: PyQt6, pyarrow and tables have no wheels for it
+skip = "*-win32"
 # Not all dependencies (PyQt6, pyarrow, tables) have wheels for every
 # platform we build for, so the release workflow checks the wheels' contents
 # instead of installing and testing them here.
