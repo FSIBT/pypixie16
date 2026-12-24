@@ -9,7 +9,35 @@ permissions:
 
 jobs:
   tests:
-    uses: ./.github/workflows/tests.yml
+    # The push of the commit to main already runs the tests, so wait for
+    # that run instead of running them a second time. If it failed or was
+    # cancelled, re-run it and then re-run this workflow.
+    name: Tests passed for this commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    permissions:
+      actions: read
+    steps:
+      - name: Wait for the Tests run on main of the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url="repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs?head_sha=$GITHUB_SHA&event=push&branch=main"
+          for minute in $(seq 320); do
+            run=$(gh api "$url" --jq '.workflow_runs[0] | "\(.status) \(.conclusion) \(.html_url)"')
+            case "$run" in
+              "completed success "*) echo "Tests passed: ${run##* }"; exit 0 ;;
+              completed*) echo "::error::The Tests run of $GITHUB_SHA did not pass: $run"; exit 1 ;;
+              "null null null")
+                if [ "$minute" -ge 10 ]; then
+                  echo "::error::No Tests run for $GITHUB_SHA on main; push the commit to main before tagging it"
+                  exit 1
+                fi ;;
+            esac
+            sleep 60
+          done
+          echo "::error::The Tests run of $GITHUB_SHA has not finished: $run"
+          exit 1
 
   wheels:
     name: Wheels on ${{ matrix.os }}

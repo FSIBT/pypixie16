@@ -81,8 +81,11 @@ git tag -a v4.0.0 -m "Release 4.0.0"
 git push origin v4.0.0
 ```
 
-The tag runs the tests, builds the wheels (one abi3 wheel with the Rust
-extension per platform, plus a pure-Python wheel and the sdist), waits
+Push the commit to `main` before the tag: the release waits for the
+tests that the push to `main` runs (if they fail or are cancelled,
+re-run them, then re-run the release), then builds the wheels (one
+abi3 wheel with the Rust extension per platform, plus a pure-Python
+wheel and the sdist), waits
 for a maintainer to approve the deployment in GitHub Actions, publishes
 the package on PyPI and creates a GitHub release that uses the
 changelog section as release notes.
