@@ -365,3 +365,14 @@ def test_offset_conversion_is_exact():
         assert settings.inverse_transform_offset(settings.transform_offset(dac)) == dac
     assert settings.inverse_transform_offset(-2) == 0
     assert settings.inverse_transform_offset(2) == 65535
+
+
+def test_read_settings_error(real_control, monkeypatch, tmp_path):
+    monkeypatch.setattr(real_control.tempfile, "tempdir", str(tmp_path))
+    real_control.SDK.save_dsp_parameters_as_json.return_value = False
+
+    with pytest.raises(pixie16.control.SettingsError, match="no run is active"):
+        real_control.read_settings()
+
+    real_control.SDK.load_dsp_parameters_from_file.assert_not_called()
+    assert list(tmp_path.iterdir()) == []

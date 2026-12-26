@@ -6,7 +6,15 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 
 ## [Unreleased]
 
+### Added
+- Tests with the simulated modules of XIA's PixieSDK 4.1.0 and later, see
+  `tests/test_pixie16/test_simulated_sdk.py`. pypixie16 works with version
+  5.3.0 there; it is not tested with a real module yet
+
 ### Fixed
+- `control.read_settings` raises `SettingsError` if XIA's library cannot save
+  the settings, for example during a run with PixieSDK 4.1.0 and later. It
+  was a confusing `JSONDecodeError`
 - `control.change_raw_setting_from_dict`, `control.write_settings` and
   `control.temporary_settings` lost the offsets (`OffsetDAC`) of all channels:
   they were written in Volts instead of DAC values, so XIA's library set most

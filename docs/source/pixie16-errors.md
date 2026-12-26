@@ -83,6 +83,15 @@ event header contains impossible values, e.g. because the file is
 damaged or files were given in the wrong order. It is a subclass of
 `KeyError` and `ValueError`.
 
+## Settings during a run
+
+`pixie16.control.read_settings` raises `pixie16.control.SettingsError` if
+XIA's library cannot save the settings. The most common reason is an
+active run: since version 4.1.0 of the PixieSDK, settings can only be
+read, saved, or changed before a run is started or after
+`pixie16.control.end_run`. Reading the data, spectra, and statistics
+works during a run.
+
 ## Running without hardware (mock mode)
 
 If no XIA library is configured in `config.ini`, or the configured one

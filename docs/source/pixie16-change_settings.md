@@ -32,7 +32,14 @@ Alternatively, `pixie16.control.write_settings_from_file(Path(<filename>))` prov
 
 To change single raw DSP values (e.g. `PeakSample`) without any checks,
 use `pixie16.control.change_raw_setting_from_dict` or, from the command
-line, `python -m pixie16.cli.change_setting` (see its `--help`).
+line, `python -m pixie16.cli.change_setting` (see its `--help`):
+
+    pixie16.control.change_raw_setting_from_dict(
+        {"channels": [(0, 1), (0, 2)], "PeakSample": [4, 8]}
+    )
+
+Set raw values last: XIA's library calculates `PeakSample` again when
+`ENERGY_RISETIME` or `ENERGY_FLATTOP` is changed.
 
 ## Example
 

@@ -65,7 +65,7 @@ exist, the module will let you know the path and content for the file.
 As an example, the following config file sets all the required variables:
 ```
 [Libraries]
-sdk = c:\Users\experiment\pixie16-software\PixieAppDll.dll
+sdk = c:\Users\experiment\pixie16-software\Pixie16Api.dll
 
 [Data]
 datadir = c:\Users\experiment\data
@@ -78,7 +78,22 @@ DSPVarFile = c:\Users\experiment\pixie16-software\Pixie16DSP.var
 SettingFile = c:\Users\experiment\default-setting-file.json
 ```
 
-Apart from the path to the library, the config file also includes the
+### Versions of XIA's library
+
+pypixie16 works with version 3.3 and later of XIA's
+[PixieSDK](https://github.com/xiallc/pixie_sdk). Version 5.3.0 is only
+tested with the modules that the library simulates, not yet with a real
+one. To use another version, change `sdk` in the config file. Since
+version 4.1.0
+
+- settings can only be read, saved, or changed when no run is active, see
+  [Errors](pixie16-errors.md), and
+- the library cannot load the old binary `.set` files. Convert them with
+  `pixie16-convert-settings`.
+
+### Firmware
+
+Apart from the path to the library, the config file includes the
 path to the firmware that should be used (several configurations
 can be saved by using "Firmware.\<name\>" as an additional header) and the
 path to where the data should be stored.

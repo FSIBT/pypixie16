@@ -23,7 +23,9 @@ XIA's code can be found here:
 Their document can be accessed here:
   https://docs.pixie16.xia.com/
 
-This is based on version 3.3a2 of XIA's SDK.
+This works with version 3.3 and later of XIA's PixieSDK. The names of the
+functions are the same in all these versions. Since version 4.1.0, settings
+can only be read, saved, or changed when no run is active.
 
 Here is the list of supported functions and their names in our package:
 
@@ -171,6 +173,10 @@ class _MockLibrary:
 
 class BootError(RuntimeError):
     """Booting the pixie16 failed (missing firmware file or error from XIA's library)."""
+
+
+class SettingsError(RuntimeError):
+    """XIA's library could not save the settings, e.g. because a run is active."""
 
 
 def is_mocked() -> bool:

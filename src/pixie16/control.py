@@ -54,7 +54,7 @@ if multiprocessing.current_process().name == "MainProcess":
 
 from . import config
 from . import C_library_sdk as SDK
-from .C_library_sdk import BootError  # noqa: F401  (re-exported)
+from .C_library_sdk import BootError, SettingsError  # noqa: F401  (re-exported)
 from . import variables
 from .read import Settings, Stats, CrateSettings
 
@@ -816,16 +816,29 @@ def read_settings() -> CrateSettings:
     Returns
     -------
        A dictonary of setting data
+
+    Raises
+    ------
+    SettingsError
+        If XIA's library cannot save the settings. Since version 4.1.0 of
+        the PixieSDK this is the case during a run.
     """
     # note: using tempfile in a context manager has problems on windows when writing and
     # then reading from the same file
     f = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
     filename = Path(f.name)
-    SDK.save_dsp_parameters_as_json(filename)
-    f.seek(0)
-    data = json.load(f)
-    f.close()
-    filename.unlink()
+    try:
+        if SDK.save_dsp_parameters_as_json(filename) is False:
+            raise SettingsError(
+                "Cannot read the settings from the pixie16, see the error of XIA's "
+                "library. PixieSDK 4.1.0 and later can only read them when no run "
+                "is active"
+            )
+        f.seek(0)
+        data = json.load(f)
+    finally:
+        f.close()
+        filename.unlink()
     if data is None:
         print("[red]Error[/] Cannot read settings from pixie")
         return CrateSettings([])
