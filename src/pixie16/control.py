@@ -873,7 +873,12 @@ def write_settings(data: CrateSettings) -> None:
     f = tempfile.NamedTemporaryFile(suffix=".json", delete=False)
     filename = Path(f.name)
     with filename.open("w") as f:
-        json.dump([dict(x) for x in data], f, indent=2)
+        # Settings objects have the offsets in Volts, XIA's library needs DAC values
+        json.dump(
+            [x.to_raw() if isinstance(x, Settings) else dict(x) for x in data],
+            f,
+            indent=2,
+        )
     SDK.load_dsp_parameters_from_file(filename)
     filename.unlink()
 
@@ -1492,7 +1497,11 @@ def change_raw_setting_from_dict(settings: dict, call_pixie: bool | None = True)
                     value_list = [value] * len(channels)
                 else:
                     value_list = list(value)
-                current_value[channel] = value_list[i]
+                new_value = value_list[i]
+                if name == "OffsetDAC":
+                    # given as DAC value, but stored in Volts
+                    new_value = current[module].transform_offset(new_value)
+                current_value[channel] = new_value
                 current[module].set_by_name(name, current_value)
 
     if call_pixie:

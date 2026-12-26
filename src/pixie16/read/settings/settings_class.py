@@ -229,9 +229,25 @@ class Settings(SettingsBase):
         """See Prog Manual Version 3.07, page 97."""
         return 1.5 * ((int(value) - 32768) / 32768)
 
+    def inverse_transform_offset(self, value):
+        """The DAC value (16 bit) for an offset in Volts."""
+        return min(max(round(value / 1.5 * 32768 + 32768), 0), 65535)
+
     def transform(self, data):
         data = self.apply_func(data, "channel/input/OffsetDAC", self.transform_offset)
         return data
+
+    def to_raw(self) -> dict:
+        """The settings as they are in a settings file of XIA's library.
+
+        This undoes `transform`, so the result can be written to a file
+        that is loaded into the pixie16. The object is not changed.
+        """
+        return self.apply_func(
+            copy.deepcopy(self.data),
+            "channel/input/OffsetDAC",
+            self.inverse_transform_offset,
+        )
 
 
 class Stats(SettingsBase):

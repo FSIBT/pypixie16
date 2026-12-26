@@ -7,6 +7,13 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 ## [Unreleased]
 
 ### Fixed
+- `control.change_raw_setting_from_dict`, `control.write_settings` and
+  `control.temporary_settings` lost the offsets (`OffsetDAC`) of all channels:
+  they were written in Volts instead of DAC values, so XIA's library set most
+  offsets to the lowest value. `control.adjust_offsets` corrected this if it
+  was called afterwards
+- `C_library_sdk.read_module_info` returns the number of channels also with
+  version 3.6.0 and later of XIA's PixieSDK, where it was 0
 - pixie16-scope, *Coincidence Logic* tab:
   - *Apply to Hardware* wrote the backplane delay to `FastTrigBackplaneEna`,
     a bit mask of the triggers that are sent to the neighboring modules. It

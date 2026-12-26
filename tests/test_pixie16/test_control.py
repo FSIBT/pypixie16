@@ -1,10 +1,15 @@
+import copy
+from importlib.resources import files
 import inspect
+import json
+from pathlib import Path
 from unittest import mock
 
 import numpy as np
 import pytest
 
 import pixie16
+from pixie16.read import Settings
 
 
 def test_setting_bits():
@@ -299,3 +304,64 @@ def test_read_dummy_settings(real_control):
     settings = real_control.read_dummy_settings([0])
     assert len(settings) >= 1
     assert settings[0].get_by_name("PeakSample") is not None
+
+
+@pytest.fixture
+def crate(real_control):
+    """A fake crate that saves and loads settings files like XIA's library."""
+    with (files("pixie16") / "data" / "default.json").open() as f:
+        crate = {"settings": json.load(f)}
+
+    def save(filename):
+        Path(filename).write_text(json.dumps(crate["settings"]))
+
+    def load(filename):
+        crate["settings"] = json.loads(Path(filename).read_text())
+
+    real_control.SDK.save_dsp_parameters_as_json.side_effect = save
+    real_control.SDK.load_dsp_parameters_from_file.side_effect = load
+    return crate
+
+
+def test_write_settings_does_not_change_anything(real_control, crate):
+    before = copy.deepcopy(crate["settings"])
+
+    real_control.write_settings(real_control.read_settings())
+    assert crate["settings"] == before
+
+    # a list of dictionaries as in the file
+    real_control.write_settings(copy.deepcopy(before))
+    assert crate["settings"] == before
+
+    with real_control.temporary_settings():
+        crate["settings"][0]["channel"]["input"]["OffsetDAC"] = [1] * 16
+    assert crate["settings"] == before
+
+
+def test_change_raw_setting_only_changes_that_setting(real_control, crate):
+    expected = copy.deepcopy(crate["settings"])
+    expected[0]["channel"]["input"]["PeakSample"][3] = 77
+    expected[0]["channel"]["input"]["PeakSample"][5] = 78
+
+    real_control.change_raw_setting_from_dict(
+        {"channels": [(0, 3), (0, 5)], "PeakSample": [77, 78]}
+    )
+    assert crate["settings"] == expected
+
+
+def test_change_raw_setting_offset_is_a_dac_value(real_control, crate):
+    expected = copy.deepcopy(crate["settings"])
+    expected[0]["channel"]["input"]["OffsetDAC"][3] = 40001
+
+    real_control.change_raw_setting_from_dict(
+        {"channels": [(0, 3)], "OffsetDAC": 40001}
+    )
+    assert crate["settings"] == expected
+
+
+def test_offset_conversion_is_exact():
+    settings = Settings()
+    for dac in range(65536):
+        assert settings.inverse_transform_offset(settings.transform_offset(dac)) == dac
+    assert settings.inverse_transform_offset(-2) == 0
+    assert settings.inverse_transform_offset(2) == 65535
