@@ -455,8 +455,9 @@ class CoincidenceLogicTab(QWidget):
         self.update_params_display()
         info_layout.addWidget(self.params_label)
         info_group.setLayout(info_layout)
+        # may grow, since its text needs more lines in a narrow panel
         info_group.setSizePolicy(
-            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum
+            QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred
         )
         layout.addWidget(info_group)
 
@@ -537,12 +538,15 @@ class CoincidenceLogicTab(QWidget):
         self.auto_scale_cb.toggled.connect(self.toggle_auto_scale)
         layout.addWidget(self.auto_scale_cb)
 
-        self.hist_stats_label = QLabel("Events: 0")
-        layout.addWidget(self.hist_stats_label)
-
         layout.addStretch()
 
-        group.setLayout(layout)
+        # in its own row: the text is too long to fit next to the controls
+        self.hist_stats_label = QLabel("Events: 0")
+        rows = QVBoxLayout()
+        rows.addLayout(layout)
+        rows.addWidget(self.hist_stats_label)
+
+        group.setLayout(rows)
         group.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         return group
 

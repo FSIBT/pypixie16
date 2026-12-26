@@ -1872,27 +1872,9 @@ class TracesPlotter(QWidget):
                 if signal_data is None or len(signal_data) == 0:
                     continue
 
-                # Apply the same scaling and baseline normalization that was used in the plot
-                if trace_type == "fast_trigger":
-                    raw_amplitude = np.nanmax(latest_trace) - np.nanmin(latest_trace)
-                    if np.nanmax(signal_data) > 0:
-                        scale_factor = raw_amplitude / (3 * np.nanmax(signal_data))
-                        signal_data = signal_data * scale_factor
-                elif trace_type == "cfd":
-                    # CFD oscillates around zero, no baseline adjustment needed
-                    pass
-                elif trace_type == "energy_filter":
-                    # Apply same scaling as in plot, then normalize baseline
-                    raw_amplitude = np.nanmax(latest_trace) - np.nanmin(latest_trace)
-                    if np.nanmax(signal_data) > np.nanmin(signal_data):
-                        signal_amplitude = np.nanmax(signal_data) - np.nanmin(
-                            signal_data
-                        )
-                        scale_factor = (2 * raw_amplitude) / signal_amplitude
-                        signal_data = (
-                            signal_data - np.nanmin(signal_data)
-                        ) * scale_factor
-                    # Apply baseline normalization to match plot
+                # Apply the same baseline normalization that was used in the plot;
+                # the CFD oscillates around zero and is not changed
+                if trace_type in ("fast_trigger", "energy_filter"):
                     signal_data = self.normalize_trace_to_zero_baseline(
                         signal_data, trace_type
                     )
@@ -1974,18 +1956,6 @@ class TracesPlotter(QWidget):
                         "energy_filter", latest_trace, channel
                     )
                     if energy_signal is not None and len(energy_signal) > peak_idx:
-                        # Apply same scaling and baseline normalization as in plot
-                        raw_amplitude = np.nanmax(latest_trace) - np.nanmin(
-                            latest_trace
-                        )
-                        if np.nanmax(energy_signal) > np.nanmin(energy_signal):
-                            signal_amplitude = np.nanmax(energy_signal) - np.nanmin(
-                                energy_signal
-                            )
-                            scale_factor = (2 * raw_amplitude) / signal_amplitude
-                            energy_signal = (
-                                energy_signal - np.nanmin(energy_signal)
-                            ) * scale_factor
                         # Apply baseline normalization to match plot
                         energy_signal = self.normalize_trace_to_zero_baseline(
                             energy_signal, "energy_filter"
@@ -2212,7 +2182,12 @@ class TracesPlotter(QWidget):
                         color="red", style=pg.QtCore.Qt.PenStyle.SolidLine, width=2
                     ),
                     label=f"Fast Threshold: {fast_thresh} ADC",
-                    labelOpts={"position": 0.95, "color": "red"},
+                    # anchored at its right end, so that it is not cut off
+                    labelOpts={
+                        "position": 0.98,
+                        "color": "red",
+                        "anchors": [(1, 1), (1, 1)],
+                    },
                 )
             )
 
@@ -2233,7 +2208,11 @@ class TracesPlotter(QWidget):
                             width=2,
                         ),
                         label=f"CFD Threshold: {cfd_thresh} ADC",
-                        labelOpts={"position": 0.85, "color": "magenta"},
+                        labelOpts={
+                            "position": 0.7,
+                            "color": "magenta",
+                            "anchors": [(1, 1), (1, 1)],
+                        },
                     )
                 )
 
