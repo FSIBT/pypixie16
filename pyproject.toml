@@ -56,9 +56,11 @@ test = ["pytest", "pytest-cov", "pytest-benchmark", "fastparquet"]
 
 [dependency-groups]
 docs = [
-    "alabaster",
     "markupsafe",
+    "pydata-sphinx-theme",
     "sphinx",
+    "sphinx-copybutton",
+    "sphinx-design",
     "sphinxcontrib-napoleon",
     "myst-parser",
 ]

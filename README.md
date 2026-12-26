@@ -32,9 +32,15 @@ for more.
 
 ## Installation
 
+With [uv](https://docs.astral.sh/uv/), try the scope without installing
+anything:
+
 ```
-pip install pypixie16
+uvx --from pypixie16 pixie16-scope --dummy
 ```
+
+or add pypixie16 to your project with `uv add pypixie16` (or
+`pip install pypixie16`).
 
 To control a module, you also need XIA's Pixie-16 SDK and firmware.
 pypixie16 finds them through a `config.ini` file; if it doesn't exist,
@@ -45,6 +51,7 @@ and analyze data files.
 ## Programs
 
 - `pixie16-scope`: live traces, spectra and parameter tuning
+- `pixie16-daq`: a window for your own data acquisition pipeline
 - `pixie16-binary-browser`: browse list-mode data files
 - `pixie16-parameter-scan`: scan one or two parameters and compare MCA spectra
 - `pixie16-coincidence`: visualize coincidence settings

@@ -3,6 +3,8 @@ pixie16-binary-browser
 
 A Qt-based program to show and explore the content of a binary file.
 
+    pixie16-binary-browser [<filename>]
+
 The program can be started on its own and a binary file can be loaded through the menu or a binary file can be specified on the command line. In the latter case, the program will parse the binary file and display a table of all the events showing all the available information for each event in the first tab.
 
 Binary data tab
@@ -10,27 +12,32 @@ Binary data tab
 
 Displays all the events in a table. Furthermore, above the table a row of buttons will be added that can be used to show/hide certain channels. Below the table, some statistics are displayed, e.g. the number of events per channel and the file name.
 
-![Image of main tab](/images/binary-browser-tab-1.jpg)
-
+![All events of a file in a table](images/binary-browser-data.png)
 
 Trace tab
 ---------
 
-You can select traces in the first tab and these will be then displayed over here. The program will create seperate plots for each channel.
+You can select events in the first tab (hold Ctrl or Shift for several) and their traces are shown here, with a separate plot for each channel.
+
+![Traces of seven events in two channels](images/binary-browser-traces.png)
 
 MCA tab
 -------
 
-In the MCA tab, histograms of the energies for all events, seperated again by channel, are plotted.
+In the MCA tab, histograms of the energies for all events, again separated by channel, are plotted.
+
+![Energy spectra of a simulated Na-22 source](images/binary-browser-mca.png)
 
 Fast Trigger/Energy tab
 -----------------------
 
-This allows playing with the Pixie16 configurtation settings, e.g. the FastTrigger Gap and Length, as well as the parameter for the energy. For this to work, the data must have traces enabled.
-The program will use the events of the selected channel, sort them by energy and then pick 10 traces equally spaced in energy and using these traces calculate the 'energy' or 'fast trigger' traces and also show the threshold for triggering or `peaksample` where the energies are read out. This allows for relative easy optimization of theses values.
+This allows playing with the Pixie16 configuration settings, e.g. the FastTrigger Gap and Length, as well as the parameter for the energy. For this to work, the data must have traces enabled.
+The program will use the events of the selected channel, sort them by energy and then pick 10 traces equally spaced in energy and using these traces calculate the 'energy' or 'fast trigger' traces and also show the threshold for triggering or `peaksample` where the energies are read out. This makes it relatively easy to optimize these values.
 
 Filters tab
 -----------
+
+![A trace with the fast filter, the CFD, and the energy filter](images/binary-browser-filters.png)
 
 Shows how the Pixie-16 processes the trace of a single event. Pick the channel and the event (the events of the channel that have a trace, in time order); an event selected in the "Binary data" tab is shown when switching to this tab. Below the raw trace, three panels show
 

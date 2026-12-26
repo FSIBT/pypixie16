@@ -1,7 +1,7 @@
 pixie16 package
 ===============
 
-Documentation for each submodule, subpackage, and function in pypixiei16.
+Documentation for each submodule, subpackage, and function in pypixie16.
 
 Submodules
 ----------

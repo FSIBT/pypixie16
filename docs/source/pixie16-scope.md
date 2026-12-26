@@ -9,8 +9,9 @@ binary files without any hardware.
 
 ![Energy histograms in pixie16-scope](images/scope-histogram.png)
 
-*All screenshots show simulated data: two detectors with a Cs-137-like
-spectrum, replayed from a binary file.*
+*All pictures show simulated data, replayed from a binary file: a Na-22
+source between two NaI detectors. The large peaks are the 511 keV
+photons, the small ones at the right the 1275 keV photons.*
 
 ## Starting the scope
 
@@ -36,10 +37,16 @@ continue in dummy mode.
 
 ### Trying it without hardware
 
-Start `pixie16-scope --dummy`, click **Load** in the *Binary File
+With [uv](https://docs.astral.sh/uv/), you do not even need to install it:
+
+```console
+$ uvx --from pypixie16 pixie16-scope --dummy
+```
+
+Start the scope with `--dummy`, click **Load** in the *Binary File
 Loader* panel, choose a list-mode `.bin` file (for example
-`tests/files/bin/split-all.bin` from the repository), and press
-**Start**. The file is replayed as if the data came from a module.
+[this one](https://github.com/FSIBT/pypixie16/raw/main/tests/files/traces/RUN-2026-12-11-00013-binary-2026-12-11-20-02-37-with-cfd-mod0.bin)
+with 160 events and their traces), and press **Start**. The file is replayed as if the data came from a module.
 *Replay Rate* sets the event rate. If the display cannot keep up, the
 replay slows down instead of dropping events, so the histograms always
 contain every event in the file. **Redo** replays the file again.
@@ -48,7 +55,7 @@ contain every event in the file. **Redo** replays the file again.
 
 The top bar holds the **Mode** selector (List Mode or MCA Mode),
 **Start**, **Stop**, **Clear**, and the run status (rate and number of
-events). The right-hand panel has the binary file loader, the channel
+events of a run with a module; both stay 0 for a file). The right-hand panel has the binary file loader, the channel
 selection, and the collapsible **Parameter Controls**. The status bar at
 the bottom shows the results of parameter changes and errors. If a call
 to XIA's library fails, the error is shown there in red.
@@ -56,38 +63,57 @@ to XIA's library fails, the error is shown there in red.
 ### List Mode
 
 In list mode the module sends every event with its timestamp, energy and
-(optionally) the recorded waveform. There are four tabs:
+(optionally) the recorded waveform. There are four tabs.
 
-**Histogram**
-: Live energy spectra for all displayed channels. Set the range and
-  number of bins, switch to a log scale, subtract background (*BG Sub*),
-  and fit peaks with **FWHM** to check the energy resolution.
+#### Histogram
 
-**Raw Traces**
-: The most recent waveforms of all displayed channels overlaid, so you
-  can check the baseline, the pulse shape, the gain and the trace
-  length and delay at a glance. *Max Traces* sets how many are shown;
-  *Time Alignment* can align them on a reference channel.
+Live energy spectra for all displayed channels, as in the picture at the
+top. Set the range and number of bins, switch to a log scale, or subtract
+background (*BG Sub*).
+
+**FWHM** opens a window to fit peaks and check the energy resolution. Add
+a region with **Add ROI**, drag its edges over a peak in the spectrum, and
+click **Fit**:
+
+![Fit of the 511 keV peak of channel 0](images/scope-fwhm.png)
+
+![Window with the results of the fit](images/scope-fwhm-window.png)
+
+The mean and the width of the peak are given in bins of the histogram.
+
+#### Raw Traces
+
+The most recent waveforms of all displayed channels overlaid, so you can
+check the baseline, the pulse shape, the gain and the trace length and
+delay at a glance. *Max Traces* sets how many are shown; *Time Alignment*
+can align them on a reference channel.
 
 ![Raw traces](images/scope-raw-traces.png)
 
-**Single Channel Analysis**
-: One channel at a time, with the fast trigger filter, the energy
-  filter and the CFD calculated from the trace and overlaid with their
-  thresholds. This is the place to tune the filter settings. *Trace
-  Replay* steps through recorded traces one by one, and *Persistence*
-  accumulates many traces into an image that shows the jitter and the
-  spread of pulse shapes.
+#### Single Channel Analysis
+
+One channel at a time, with the fast trigger filter, the energy filter
+and the CFD calculated from the trace and overlaid with their thresholds.
+Markers show where the filters trigger and where the energy is taken.
+This is the place to tune the filter settings. *Trace Replay* steps
+through recorded traces one by one.
 
 ![Single channel analysis with trigger, energy and CFD filters](images/scope-single-channel-analysis.png)
 
-**Coincidence Logic**
-: The trigger logic chain of two channels A and B: local fast triggers,
-  backplane stretching, channel validation and the coincidence window,
-  with histograms of when each signal fires. Use it to set up timing
-  windows and delays, then write them with **Apply to Hardware**.
-  **Export Timing** saves the coincidences that were found (channels,
-  timestamps and time differences).
+*Persistence* accumulates many traces into an image that shows the jitter
+and the spread of pulse shapes. Here one can see the 511 keV and 1275 keV
+photons as two bands:
+
+![Persistence of 1447 traces](images/scope-persistence.png)
+
+#### Coincidence Logic
+
+The trigger logic chain of two channels A and B: local fast triggers,
+backplane stretching, channel validation and the coincidence window, with
+histograms (gray) of when each signal fires. Use it to set up timing
+windows and delays, then write them with **Apply to Hardware**. **Export
+Timing** saves the coincidences that were found (channels, timestamps and
+time differences).
 
 ![Coincidence logic between two channels](images/scope-coincidence-logic.png)
 
@@ -98,9 +124,13 @@ bins per channel) and the scope reads them out regularly. This needs
 much less bandwidth than list mode, but there are no individual events
 or traces.
 
+![MCA mode with the parameter controls](images/scope-mca.png)
+
+*Bins* combines the bins of the module into fewer ones for the display.
+
 ## Changing parameters
 
-Open **Parameter Controls** on the right. Choose the module and channel,
+Open **Parameter Controls** on the right (see the last picture). Choose the module and channel,
 then edit the values on the tabs *Trigger*, *Energy*, *Timing*,
 *Traces*, *CFD*, *QDC* and *Hardware*. Nothing is written until you click
 **Apply to Channel**. The scope then:

@@ -1,0 +1,46 @@
+/* Pictures of programs are light, also in the dark mode */
+.shot img,
+img.shot {
+  border: 1px solid var(--pst-color-border);
+  border-radius: 6px;
+}
+
+html[data-theme="dark"] .bd-content img:not(.only-dark, .dark-light) {
+  background: none;
+}
+
+.lead {
+  font-size: 1.35rem;
+  line-height: 1.45;
+}
+
+.sd-card-img-top {
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top left;
+  border-bottom: 1px solid var(--pst-color-border);
+}
+
+/* the landing page */
+.bd-main .bd-content .bd-article-container:has(.lead) {
+  max-width: 76rem;
+}
+
+.bd-article-container:has(.lead) div.highlight pre {
+  font-size: 0.8rem;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-bottom: 1.5rem;
+}
+
+.buttons p {
+  margin: 0;
+}
+
+img.shot {
+  margin-bottom: 1rem;
+}

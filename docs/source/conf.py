@@ -12,6 +12,8 @@
 #
 import os
 import sys
+import tempfile
+from pathlib import Path
 
 sys.path.insert(0, os.path.abspath("../.."))
 on_rtd = os.environ.get("READTHEDOCS") == "True"
@@ -26,6 +28,16 @@ class Mock(MagicMock):
     def __getattr__(cls, name):
         return MagicMock()
 
+
+# Without XIA's library, pixie16 replaces the functions in pixie16.control
+# that need it, and they would be missing here. So use a temporary config
+# file with a library: ctypes is mocked below, so it is never loaded. This
+# also makes the pages independent of the config file of the user.
+config_home = tempfile.TemporaryDirectory()
+config_file = Path(config_home.name) / "PIXIE16" / "config.ini"
+config_file.parent.mkdir()
+config_file.write_text("[Libraries]\nsdk = mocked\n")
+os.environ["XDG_CONFIG_HOME"] = config_home.name
 
 MOCK_MODULES = [
     "ctypes",
@@ -56,7 +68,8 @@ import importlib.metadata
 try:
     release = importlib.metadata.version("pypixie16")
 except importlib.metadata.PackageNotFoundError:
-    release = "unkown"
+    release = "unknown"
+version = ".".join(release.split(".")[:2])  # needed for the epub
 
 # -- General configuration ---------------------------------------------------
 
@@ -66,7 +79,17 @@ master_doc = "index"
 # Add any Sphinx extension module names here, as strings. They can be
 # extensions coming with Sphinx (named 'sphinx.ext.*') or your custom
 # ones.
-extensions = ["sphinx.ext.autodoc", "sphinx.ext.napoleon", "myst_parser"]
+extensions = [
+    "sphinx.ext.autodoc",
+    "sphinx.ext.napoleon",
+    "myst_parser",
+    "sphinx_copybutton",
+    "sphinx_design",
+]
+
+# copy only the commands
+copybutton_prompt_text = r">>> |\.\.\. |\$ "
+copybutton_prompt_is_regexp = True
 
 # definition lists are used in the pages for the command line tools
 myst_enable_extensions = ["deflist"]
@@ -85,12 +108,36 @@ exclude_patterns = []
 # The theme to use for HTML and HTML Help pages.  See the documentation for
 # a list of builtin themes.
 #
-html_theme = "alabaster"
+html_theme = "pydata_sphinx_theme"
+html_title = "pypixie16"
+html_css_files = ["pixie16.css"]
+html_theme_options = {
+    "logo": {"text": "pypixie16"},
+    "icon_links": [
+        {
+            "name": "GitHub",
+            "url": "https://github.com/FSIBT/pypixie16",
+            "icon": "fa-brands fa-github",
+        },
+        {
+            "name": "PyPI",
+            "url": "https://pypi.org/project/pypixie16",
+            "icon": "fa-brands fa-python",
+        },
+    ],
+    "footer_start": ["copyright"],
+    "footer_end": ["theme-version"],
+}
+# these pages have no other pages in their section to list at the side
+html_sidebars = {
+    page: []
+    for page in ["index", "getting_started", "reading-list-mode-data", "contributing"]
+}
 
 # Add any paths that contain custom static files (such as style sheets) here,
 # relative to this directory. They are copied after the builtin static files,
 # so a file named "default.css" will overwrite the builtin "default.css".
-html_static_path = []
+html_static_path = ["_static"]
 source_suffix = {
     ".rst": "restructuredtext",
     ".md": "markdown",

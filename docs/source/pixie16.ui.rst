@@ -29,3 +29,11 @@ pixie16.ui.widgets module
    :undoc-members:
    :show-inheritance:
 
+
+pixie16.ui.DataAcquisition module
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. automodule:: pixie16.ui.DataAcquisition
+   :members:
+   :undoc-members:
+   :show-inheritance:

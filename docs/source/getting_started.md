@@ -2,47 +2,64 @@
 
 ## Installation
 
-Pypixie16 is available on [PyPi](https://pypi.org/project/pypixie16/)
-and can therefore easily be installed using pip.
+Pypixie16 is available on [PyPI](https://pypi.org/project/pypixie16/).
+We recommend [uv](https://docs.astral.sh/uv/), which also installs Python
+if needed.
 
-```
-pip install pypixie16
-```
+To only use the programs, for example `pixie16-scope`:
 
-or updated
-
-```
-pip install -U pypixie16
+```console
+$ uv tool install pypixie16
+$ pixie16-scope --dummy
 ```
 
+(and later `uv tool upgrade pypixie16`). To use the package in your own
+project:
 
-Alternatively you can also install clone the git repository using
-```
-git clone https://github.com/FSIBT/pypixie16.git
+```console
+$ uv add pypixie16
 ```
 
-You can then install the module in developer mode using
+or, for a single script, without a project:
+
+```console
+$ uv run --with pypixie16 my_script.py
 ```
-pip install -e .
+
+With pip, use `pip install pypixie16`, and `pip install -U pypixie16` to
+update it.
+
+### From the git repository
+
+```console
+$ git clone https://github.com/FSIBT/pypixie16.git
+$ cd pypixie16
+$ uv sync --extra test
+$ uv run pytest
 ```
-from within the git repository. This builds the Rust extension that
+
+or, with pip, `pip install -e ".[test]"`. This builds the Rust extension that
 reads list-mode data, if a Rust toolchain is installed (see
 [rustup](https://rustup.rs)); otherwise pypixie16 uses a slower numpy
 version (see [Reading list-mode data](reading-list-mode-data.md)).
 
-If you want to run tests or build the docs locally, you need to add
-these as extras during the pip install:
+To build this documentation (needs Python 3.13 or newer):
+
+```console
+$ uv sync --group docs
+$ uv run python -m sphinx -W --keep-going -b html docs/source docs/_build/html
 ```
-pip install -e ".[test,docs]"
-```
+
+`docs/make_pictures.py` takes the pictures of the programs again. It uses
+simulated data and needs no display.
 
 
 ## Configuration
 
-To use it the module for data acquisition and talking to the Pixie16,
-you need to let pypixie16 know where the C-library files are
+To read and analyze files, no configuration is needed. To take data and
+talk to the Pixie-16, you need to let pypixie16 know where the C-library files are
 located. We store this information in a `config.ini` file in the
-appropiate directory depending on the operating system. If it doesn't
+appropriate directory depending on the operating system. If it doesn't
 exist, the module will let you know the path and content for the file.
 
 As an example, the following config file sets all the required variables:
@@ -62,8 +79,8 @@ SettingFile = c:\Users\experiment\default-setting-file.json
 ```
 
 Apart from the path to the library, the config file also includes the
-path to the firmware that should be used (here multiple configuration
-can be saved by using "Firmware.\<name\>" as additional header and the
+path to the firmware that should be used (several configurations
+can be saved by using "Firmware.\<name\>" as an additional header) and the
 path to where the data should be stored.
 
 A firmware section can also set `CFDWeight`, the weight w of the CFD
@@ -84,7 +101,11 @@ without any hardware.
 
 ## Using the module
 
-Once installed, the modules can be imported using
-```
+Once installed, import it with
+
+```python
 import pixie16
 ```
+
+[Reading list-mode data](reading-list-mode-data.md) shows how to read
+files, and [Taking data](pixie16-run.md) how to control a module.
