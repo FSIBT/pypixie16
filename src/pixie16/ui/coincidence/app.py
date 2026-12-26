@@ -69,7 +69,12 @@ class CoincidenceApp(BaseApp):
             print(f"[Error] could not load settings from {self.settings_filename}")
             return
 
-        multiplicity_mask = self.settings.get_by_name("MultiplicityMaskL")
+        # bits 0-15 are the channels of this module, the others the ones of its
+        # neighbor, which are not shown (Table 3-7 of the Pixie-16 manual)
+        multiplicity_mask = [
+            int(x) & 0xFFFF for x in self.settings.get_by_name("MultiplicityMaskL")
+        ]
+        multiplicity_high = self.settings.get_by_name("MultiplicityMaskH")
         channels = [i for i, x in enumerate(multiplicity_mask) if x != 0]
         if len(channels) < 1:
             print("[Warning] no coincidence setup detected, not loading settings")
@@ -100,8 +105,22 @@ class CoincidenceApp(BaseApp):
                 "Trigger Stretch": trigger_stretch[c],
                 "Validation Delay": validation_delay[c],
                 "Validation Stretch": validation_stretch[c],
+                # 0 would be a coincidence without any trigger
+                "Multiplicity": max(1, self.get_threshold(int(multiplicity_high[c]))),
             }
             self.data.channel_widgets[i].vstack.value = values
 
         # use the loaded values for the plot
         self.data.update()
+
+    @staticmethod
+    def get_threshold(mask: int) -> int:
+        """The number of channels needed for a coincidence, from MultiplicityMaskH.
+
+        Bit 16 selects between the multiplicity trigger (threshold in bits
+        17-21) and the coincidence trigger (bits 22-24 for the channels of
+        this module).
+        """
+        if mask >> 16 & 1:
+            return mask >> 17 & 0b11111
+        return mask >> 22 & 0b111

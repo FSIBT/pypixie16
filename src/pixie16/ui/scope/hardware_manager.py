@@ -746,6 +746,8 @@ class DynamicPixieHardwareManager:
             "CFDThresh",
             "ChanTrigStretch",
             "ExternDelayLen",
+            "FtrigoutDelay",
+            "FASTTRIGBACKLEN",
             "MultiplicityMaskL",
             "MultiplicityMaskH",
         ]

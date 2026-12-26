@@ -108,12 +108,24 @@ photons as two bands:
 
 #### Coincidence Logic
 
-The trigger logic chain of two channels A and B: local fast triggers,
-backplane stretching, channel validation and the coincidence window, with
-histograms (gray) of when each signal fires. Use it to set up timing
-windows and delays, then write them with **Apply to Hardware**. **Export
-Timing** saves the coincidences that were found (channels, timestamps and
-time differences).
+The trigger logic chain of two channels A and B, calculated from their
+traces and timestamps, with histograms (gray) of when each signal fires:
+
+- The fast trigger of each channel is delayed by *FT BP Delay* and
+  stretched to *FT BP Length*. There is a coincidence if both overlap, so
+  the two events can be up to *FT BP Length* apart.
+- The coincidence opens the validation window, *Chan Trig Stretch* long.
+- An event is validated if its own fast trigger, delayed by *External
+  Delay*, falls into this window. If the delay is too short, only the
+  later of the two channels is validated; if the window is too short, only
+  the earlier one.
+
+The line above the plot shows how many events are in coincidence and how
+many are validated. Use it to set up timing windows and delays, then write
+them with **Apply to Hardware**. **Export Timing** saves the coincidences
+that were found (channels, timestamps, time differences and whether each
+event is validated). A new setting starts new statistics and removes the
+coincidences found so far.
 
 ![Coincidence logic between two channels](images/scope-coincidence-logic.png)
 

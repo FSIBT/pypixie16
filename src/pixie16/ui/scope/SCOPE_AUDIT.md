@@ -38,12 +38,6 @@ buffer. The save function keeps only the most common length. This is documented
 behavior and the right default, but a warning in the saved file's metadata about
 dropped traces would be helpful.
 
-**Coincidence timestamp buffers small** (`coincidence_logic_tab.py:191,199`)
-`ch_a_timestamps` and `ch_b_timestamps` are `deque(maxlen=500)`. At high replay
-rates with uneven channel activity, the faster channel can push out timestamps
-before coincidence pairing finds them. Increasing to 5000 would cost negligible
-memory.
-
 ## Known Limitations (By Design)
 
 These are documented in MAINTAINER_GUIDE.md and are hardware/SDK constraints,

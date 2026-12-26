@@ -270,7 +270,7 @@ The scope (`src/pixie16/ui/scope/`) is the primary real-time visualization tool.
 | `traces_plotter.py` | Central tab container with 4 sub-tabs: Histogram, Raw Traces, Single Channel Analysis, Coincidence Logic. Owns `hardware_params` dict used for filter computations. Manages trace buffers (deque per channel), persistence histograms, polarity, time axis calculation. |
 | `spectrum_plotter.py` | `ContinuousSpectrumPlotter` — real-time energy histogram from list mode events. Bins energies, shows per-channel spectra with legend. Auto-scale, log scale, background subtraction. |
 | `mca_spectrum_plotter.py` | `MCASpectrumPlotter` — MCA histogram mode display (up to 32k bins). Different from spectrum_plotter (MCA mode vs list mode). |
-| `coincidence_logic_tab.py` | Binary logic visualization: 6 steps (Local Fast Trigger → Backplane → Chan Trig → Validation → Processing → Validated Processing). Delta-T histogram. Two display modes: trigger-aligned and reference-channel. |
+| `coincidence_logic_tab.py` | Binary logic visualization: 6 steps (Local Fast Trigger → Backplane → Chan Trig → Validation → Processing → Validated Processing). Two display modes: trigger-aligned and reference-channel. |
 | `channel_controls.py` | Channel enable/disable checkboxes, display channel selection. |
 | `fwhm_analyzer.py` | Peak detection using scipy.signal.find_peaks, Gaussian fitting with lmfit for FWHM calculation. |
 | `fwhm_widget.py` | UI for ROI (Region of Interest) selection on spectra, Gaussian peak fitting display, FWHM readout. |

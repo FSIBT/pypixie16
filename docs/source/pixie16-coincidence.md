@@ -17,8 +17,8 @@ the delays and windows. From top to bottom, the plot shows
 
 - the fast trigger of each channel (black), and the same trigger delayed
   and stretched (orange),
-- the coincidence trigger (blue): on while the triggers of two or more
-  channels overlap, and
+- the coincidence trigger (blue): on while the triggers of at least
+  *Multiplicity* channels overlap (two if you don't change it), and
 - the validation: the coincidence trigger delayed and stretched (green).
   An event is recorded if its own delayed fast trigger (red) falls into
   this window.
@@ -26,8 +26,7 @@ the delays and windows. From top to bottom, the plot shows
 If you give a settings file with a coincidence setup, on the command line
 or from the menu, the program shows its channels and values instead.
 
-The program always asks for two channels: the field *Multiplicity* has no
-effect yet.
+Channels of neighboring modules are not shown.
 
 To see the same logic with the data of a module, use the *Coincidence
 Logic* tab of [pixie16-scope](pixie16-scope.md).

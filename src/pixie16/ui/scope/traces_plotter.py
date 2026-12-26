@@ -1147,69 +1147,6 @@ class TracesPlotter(QWidget):
             if hasattr(self.parent(), "save_settings"):
                 self.parent().save_settings()
 
-    def update_ft_backplane_delay(self, value):
-        self.ft_backplane_delay_label.setText(str(value))
-
-        if not self.hardware_manager:
-            return
-        if self.hardware_manager.dummy_mode:
-            print(f"DUMMY MODE: FastTrigBackplaneEna = {value}")
-            return
-
-        try:
-            px.control.set_module_parameter("FastTrigBackplaneEna", value, 0)
-            print(f"HARDWARE: Applied FastTrigBackplaneEna = {value}")
-        except Exception as e:
-            print(f"Hardware Error: {e}")
-
-    def update_ft_backplane_length(self, value):
-        self.ft_backplane_length_label.setText(str(value))
-
-        if not self.hardware_manager:
-            return
-        if self.hardware_manager.dummy_mode:
-            print(f"DUMMY MODE: FASTTRIGBACKLEN = {value}")
-            return
-
-        try:
-            for channel in [self.selected_channel_a, self.selected_channel_b]:
-                px.control.set_channel_parameter("FASTTRIGBACKLEN", value, 0, channel)
-            print(f"HARDWARE: Applied FASTTRIGBACKLEN = {value}")
-        except Exception as e:
-            print(f"Hardware Error: {e}")
-
-    def update_channel_trigger_stretch(self, value):
-        self.channel_trigger_stretch_label.setText(str(value))
-
-        if not self.hardware_manager:
-            return
-        if self.hardware_manager.dummy_mode:
-            print(f"DUMMY MODE: ChanTrigStretch = {value}")
-            return
-
-        try:
-            for channel in [self.selected_channel_a, self.selected_channel_b]:
-                px.control.set_channel_parameter("ChanTrigStretch", value, 0, channel)
-            print(f"HARDWARE: Applied ChanTrigStretch = {value}")
-        except Exception as e:
-            print(f"Hardware Error: {e}")
-
-    def update_external_delay_length(self, value):
-        self.external_delay_length_label.setText(str(value))
-
-        if not self.hardware_manager:
-            return
-        if self.hardware_manager.dummy_mode:
-            print(f"DUMMY MODE: ExternDelayLen = {value}")
-            return
-
-        try:
-            for channel in [self.selected_channel_a, self.selected_channel_b]:
-                px.control.set_channel_parameter("ExternDelayLen", value, 0, channel)
-            print(f"HARDWARE: Applied ExternDelayLen = {value}")
-        except Exception as e:
-            print(f"Hardware Error: {e}")
-
     def toggle_trace_type(self, trace_type):
         checkbox_map = {
             "raw": self.raw_traces_cb,
@@ -2819,45 +2756,6 @@ class TracesPlotter(QWidget):
 
         except Exception as e:
             print(f"Error updating {label} replay plot: {e}")
-
-    def enable_enhanced_coincidence_analysis(self, reference_channel=9):
-        if not hasattr(self, "coincidence_tab"):
-            print("No coincidence tab available")
-            return
-
-        # Set reference channel
-        if reference_channel in self.channels:
-            ref_idx = self.channels.index(reference_channel)
-            self.coincidence_tab.center_channel_combo.setCurrentIndex(ref_idx)
-            self.coincidence_tab.center_channel = reference_channel
-
-            # Set as first channel for binary logic
-            self.coincidence_tab.ch1_combo.setCurrentIndex(ref_idx)
-            self.coincidence_tab.channel1 = reference_channel
-
-        # Find second channel
-        second_channel = next(
-            (ch for ch in self.channels if ch != reference_channel), self.channels[0]
-        )
-        if second_channel in self.channels:
-            ch2_idx = self.channels.index(second_channel)
-            self.coincidence_tab.ch2_combo.setCurrentIndex(ch2_idx)
-            self.coincidence_tab.channel2 = second_channel
-
-        # Set reasonable coincidence window
-        self.coincidence_tab.time_window_spin.setValue(20.0)
-        self.coincidence_tab.update_coincidence_window()
-
-        # Enable binary logic visualization
-        self.coincidence_tab.enable_checkbox.setChecked(True)
-        self.coincidence_tab.toggle_binary_logic(True)
-
-        # Sync parameters
-        self.sync_parameters_to_coincidence_tab()
-
-        print(f"  Reference channel: {reference_channel}")
-        print(f"  Second channel: {second_channel}")
-        print("Enhanced coincidence analysis ready!")
 
     def handle_controls_widget_request(self, widget):
         # Forward the request to main app

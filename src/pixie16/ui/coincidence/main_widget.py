@@ -66,6 +66,9 @@ class CoincidencePlot(QHBoxLayout):
 
         self.position = [0] * self.N
 
+        # number of channels that need to trigger for a coincidence
+        self.threshold = [2] * self.N
+
         self.trigger_delay = [10] * self.N
         self.trigger_stretch = [10] * self.N
 
@@ -82,13 +85,14 @@ class CoincidencePlot(QHBoxLayout):
         self.delayed_FT = np.zeros((self.N, self.maximum))
 
         self.channel_widgets = []
-        for c in self.channels:
-            inputs = []
-            inputs.append(LabelAndIntNumber("Trigger Delay"))
-            inputs.append(LabelAndIntNumber("Trigger Stretch"))
-            inputs.append(LabelAndIntNumber("Validation Delay"))
-            inputs.append(LabelAndIntNumber("Validation Stretch"))
-            inputs.append(LabelAndIntNumber("Multiplicity"))
+        for i, c in enumerate(self.channels):
+            inputs = [
+                LabelAndIntNumber("Trigger Delay", self.trigger_delay[i]),
+                LabelAndIntNumber("Trigger Stretch", self.trigger_stretch[i]),
+                LabelAndIntNumber("Validation Delay", self.validation_delay[i]),
+                LabelAndIntNumber("Validation Stretch", self.validation_stretch[i]),
+                LabelAndIntNumber("Multiplicity", self.threshold[i]),
+            ]
 
             tmp = VStack(inputs, callback=self.update)
             groupbox = QGroupBox(f"Channel {c}")
@@ -140,6 +144,7 @@ class CoincidencePlot(QHBoxLayout):
             self.trigger_stretch[i] = values[f"Trigger Stretch"]
             self.validation_delay[i] = values[f"Validation Delay"]
             self.validation_stretch[i] = values[f"Validation Stretch"]
+            self.threshold[i] = values["Multiplicity"]
 
         self.draw()
 
@@ -160,7 +165,6 @@ class CoincidencePlot(QHBoxLayout):
                 self.maximum,
             )
             self.window[i, left:right] = 1
-            # todo use mask
         for i in range(self.N):
             multiplicity = self.multiplicity[i]
             multiplicity = f"{multiplicity:016b}"
@@ -169,10 +173,10 @@ class CoincidencePlot(QHBoxLayout):
             for j, c in enumerate(self.channels):
                 if c in multiplicity:
                     self.coincidence[i] += self.window[j]
-            self.coincidence[i] = self.coincidence[i] >= 2
+            self.coincidence[i] = self.coincidence[i] >= self.threshold[i]
         self.coincidence_position = [trace.argmax() for trace in self.coincidence]
         for i in range(self.N):
-            if self.coincidence_position[i] == 0:
+            if not self.coincidence[i].any():
                 self.validation[i] *= 0
             else:
                 left = min(

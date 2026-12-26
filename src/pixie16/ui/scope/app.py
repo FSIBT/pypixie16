@@ -1404,10 +1404,7 @@ class PixieScopeApp(QMainWindow):
 
                 # Clear coincidence tab data
                 if hasattr(self.spectrum_tab, "coincidence_tab"):
-                    if hasattr(self.spectrum_tab.coincidence_tab, "event_buffer"):
-                        self.spectrum_tab.coincidence_tab.event_buffer.clear()
-                    if hasattr(self.spectrum_tab.coincidence_tab, "binary_data"):
-                        self.spectrum_tab.coincidence_tab.binary_data.clear()
+                    self.spectrum_tab.coincidence_tab.clear_data()
                     logger.info("Cleared coincidence data")
 
                 # Reset overflow counters

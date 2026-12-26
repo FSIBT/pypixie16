@@ -128,7 +128,7 @@ Steps 1-2 (red/orange) fire for every event. Steps 3-6 (yellow/green/blue/purple
 - **Trigger-Aligned:** both channels' triggers at t=0 (useful for seeing relative timing of logic signals)
 - **Reference Channel:** selected channel fixed at t=0, other channel offset by actual timestamp difference (shows real time-of-flight)
 
-**Delta-T histogram:** tracks timestamp differences between coincident events, exportable to CSV.
+**Export:** the coincidences (timestamps, time difference, validated or not) can be saved to CSV.
 
 ### MCA Spectrum Tab (`mca_spectrum_plotter.py`)
 Only visible in MCA Mode. Shows the hardware-accumulated energy histogram (up to 32k bins). Similar controls to the Histogram tab but data comes from `read_histograms()` instead of per-event binning.
@@ -239,12 +239,12 @@ src/pixie16/ui/scope/
 **6 logic steps per channel:**
 1. Local Fast Trigger (red) — fast filter exceeds threshold
 2. Fast Trigger Backplane (orange) — delayed trigger pulse
-3. Channel Trigger (yellow) — AND gate (requires other channel trigger within window)
-4. Channel Validation Trigger (green) — validation window (only fires on coincidence)
-5. Local Fast for Processing (blue) — centered in validation window
-6. Validated Trigger for Processing (purple) — AND of steps 4 & 5
+3. Channel Trigger (yellow) — the stretched triggers of both channels overlap
+4. Channel Validation Trigger (green) — validation window, starts with the channel trigger
+5. Local Fast for Processing (blue) — own fast trigger, delayed by the external delay
+6. Validated Trigger for Processing (purple) — AND of steps 4 & 5, can be empty
 
-**Coincidence matching:** Compares only the most recent event from the other channel (not entire buffer). Default validation window: 1000ns.
+**Coincidence matching:** Compares only the most recent event from the other channel (not entire buffer). They match if they are less than the fast trigger backplane length apart. The logic of the first event is calculated again once its partner arrives.
 
 **Display modes:** trigger-aligned (both at t=0) or reference-channel (offset by delta-T).
 

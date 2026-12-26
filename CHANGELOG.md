@@ -6,6 +6,40 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 
 ## [Unreleased]
 
+### Fixed
+- pixie16-scope, *Coincidence Logic* tab:
+  - *Apply to Hardware* wrote the backplane delay to `FastTrigBackplaneEna`,
+    a bit mask of the triggers that are sent to the neighboring modules. It
+    now writes `FtrigoutDelay`. If you used it with a delay other than 0,
+    check `FastTrigBackplaneEna` in your settings
+  - Every coincidence was shown as validated. The tab now follows the
+    manual: an event is validated if its fast trigger, delayed by *External
+    Delay*, falls into the validation window
+  - Two events are in coincidence if their stretched triggers overlap (*FT BP
+    Length*) and not if they are less than 1000 ns apart
+  - Only the later one of two events was shown in coincidence
+  - Each event was counted six times
+  - *Export Timing* never had data, and saved data always had 0 coincidences
+  - The current settings showed a backplane length of 0
+  - Errors after zooming or after changing the channels
+- pixie16-coincidence: *Multiplicity* had no effect. It is the number of
+  channels needed for a coincidence, and is read from a settings file
+- pixie16-coincidence: the fields showed 1 at the start, but the plot used 10
+- pixie16-coincidence: a settings file with channels of a neighboring module
+  in `MultiplicityMaskL` failed to load
+
+### Changed
+- pixie16-scope: the *Coincidence Logic* tab starts with settings that
+  validate both channels, and shows how many events are in coincidence and
+  validated. The field *Validation Window* is gone, since the module has no
+  such setting
+- The processes of a pipeline have the name of their task in tools such as
+  `ps`, for example `pixie16-LoadFiles`
+
+### Removed
+- `TracesPlotter.enable_enhanced_coincidence_analysis()` and four `update_...`
+  functions for trigger settings, which used widgets that do not exist
+
 ## [5.0.0] - 2026-12-23
 
 List-mode data is decoded into one array per field by a new columnar

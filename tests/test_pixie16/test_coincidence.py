@@ -119,3 +119,57 @@ def test_load_settings(coincidence):
     assert plot.trigger_stretch == [1, 1, 6]
     assert plot.validation_delay == [14, 15, 23]
     assert plot.validation_stretch == [9, 9, 16]
+    # MultiplicityMaskH asks for two channels
+    assert plot.threshold == [2, 2, 2]
+
+
+def test_fields_show_the_plotted_values(coincidence):
+    plot = coincidence.data
+    before = plot.coincidence.copy()
+    for box in plot.channel_widgets:
+        assert box.vstack.value == {
+            "Trigger Delay": 10,
+            "Trigger Stretch": 10,
+            "Validation Delay": 10,
+            "Validation Stretch": 10,
+            "Multiplicity": 2,
+        }
+    # leaving a field without a change does not change the plot
+    plot.update()
+    assert (plot.coincidence == before).all()
+
+
+def test_multiplicity(coincidence):
+    """Channel 0 looks at all three channels; channel 2 fires much later."""
+    plot = coincidence.data
+    plot.position = [20, 25, 100]
+    for threshold, expected in [(1, True), (2, True), (3, False)]:
+        set_values(plot, 0, Multiplicity=threshold)
+        assert plot.coincidence[0].any() == expected
+    # all three at the same time
+    plot.position = [20, 25, 22]
+    set_values(plot, 0, Multiplicity=3)
+    # the overlap starts with the last trigger
+    assert plot.coincidence_position[0] == 25 + 10
+
+
+def test_coincidence_at_the_start_of_the_plot(coincidence):
+    plot = coincidence.data
+    for i in range(3):
+        plot.channel_widgets[i].vstack.value = {"Trigger Delay": 0}
+    plot.update()
+    assert plot.coincidence_position[0] == 0
+    assert plot.validation[0].any()
+
+
+@pytest.mark.parametrize(
+    "mask, threshold",
+    [
+        (0x0080_0000, 2),  # the example in the manual
+        (3 << 22, 3),
+        (1 << 16 | 5 << 17 | 2 << 22, 5),  # multiplicity trigger
+        (2 << 22 | 0xFFFF, 2),  # with channels of the neighbor
+    ],
+)
+def test_threshold_from_mask(mask, threshold):
+    assert CoincidenceApp.get_threshold(mask) == threshold

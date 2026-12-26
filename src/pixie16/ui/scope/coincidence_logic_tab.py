@@ -4,9 +4,9 @@ Coincidence logic tab with binary waveform visualization
 
 import numpy as np
 from collections import deque
+from dataclasses import dataclass, field
 import time
 import json
-from pathlib import Path
 import csv
 import os
 
@@ -23,12 +23,32 @@ from PyQt6.QtWidgets import (
     QMessageBox,
     QSizePolicy,
     QCheckBox,
-    QSpinBox,
 )
 from PyQt6.QtCore import QTimer, pyqtSignal, QMutex, QMutexLocker
 import pyqtgraph as pg
 
 from ...analyze import calculate_filter
+
+# length of a trigger pulse (one FPGA cycle)
+PULSE_NS = 10
+
+# time from the overlap of the stretched triggers in the System FPGA until the
+# coincidence trigger is back at the channel
+COINCIDENCE_DELAY_NS = 110
+
+# sample of the trace at which the module triggered
+TRIGGER_SAMPLE = 100
+
+
+@dataclass(eq=False)
+class TriggeredEvent:
+    """The latest event of a channel, kept until its partner arrives."""
+
+    timestamp: float
+    trace_length: int
+    trigger_index: int
+    coincident: bool = False
+    results: dict = field(default_factory=dict)
 
 
 class BinaryHistogramData:
@@ -61,10 +81,19 @@ class BinaryHistogramData:
             self.bin_edges = np.linspace(t_min, t_max, self.time_bins + 1)
             self.range_set = True
 
-    def add_binary_trace(self, time_axis, binary_data, step_name):
-        if step_name not in self.histograms:
-            return
+    def add_event(self, results):
+        """Add all signals of one event."""
+        for step in self.logic_steps:
+            self._add_signal(results["time_axis"], results[step], step)
+        self.total_events += 1
 
+    def replace_event(self, old, new):
+        """Replace the signals of an event that was added before."""
+        for step in self.logic_steps:
+            self._add_signal(old["time_axis"], old[step], step, weight=-1)
+            self._add_signal(new["time_axis"], new[step], step)
+
+    def _add_signal(self, time_axis, binary_data, step_name, weight=1):
         self._ensure_bins(time_axis)
 
         # Find where signal is HIGH (value = 1)
@@ -74,11 +103,9 @@ class BinaryHistogramData:
             high_times = time_axis[high_indices]
             try:
                 hist, _ = np.histogram(high_times, bins=self.bin_edges)
-                self.histograms[step_name] += hist
+                self.histograms[step_name] += weight * hist
             except (ValueError, TypeError):
                 pass  # bin_edges became invalid (e.g. cleared by another thread)
-
-        self.total_events += 1
 
     def get_histogram(self, step_name, normalize=False):
         if step_name not in self.histograms:
@@ -127,29 +154,40 @@ class DualChannelBinaryData:
         self.ch_a_histogram = BinaryHistogramData()
         self.ch_b_histogram = BinaryHistogramData()
 
-    def add_channel_data(self, channel_id, binary_results):
+    def _channel(self, channel_id):
+        if channel_id == "A":
+            return self.ch_a_data, self.ch_a_histogram
+        return self.ch_b_data, self.ch_b_histogram
+
+    def _set_time_axis(self, channel_id, time_axis):
+        if channel_id == "A":
+            self.ch_a_time_axis = time_axis
+        else:
+            self.ch_b_time_axis = time_axis
+
+    def add_channel_data(self, channel_id, results):
+        """Add the signals of a new event."""
         with QMutexLocker(self.mutex):
-            if channel_id == "A":
-                storage = self.ch_a_data
-                histogram = self.ch_a_histogram
-                self.ch_a_time_axis = binary_results.get("time_axis")
-            elif channel_id == "B":
-                storage = self.ch_b_data
-                histogram = self.ch_b_histogram
-                self.ch_b_time_axis = binary_results.get("time_axis")
-            else:
-                return
-
-            time_axis = binary_results.get("time_axis")
-
+            storage, histogram = self._channel(channel_id)
             for step in self.logic_steps:
-                if step in binary_results:
-                    storage[step].append(binary_results[step])
-                    # Add to histogram
-                    if time_axis is not None:
-                        histogram.add_binary_trace(
-                            time_axis, binary_results[step], step
-                        )
+                storage[step].append(results[step])
+            self._set_time_axis(channel_id, results["time_axis"])
+            histogram.add_event(results)
+
+    def replace_channel_data(self, channel_id, old, new):
+        """Replace the latest event, once its partner has arrived.
+
+        Does nothing if the event is not there anymore (data was cleared).
+        """
+        with QMutexLocker(self.mutex):
+            storage, histogram = self._channel(channel_id)
+            step = self.logic_steps[0]
+            if not storage[step] or storage[step][-1] is not old[step]:
+                return
+            for step in self.logic_steps:
+                storage[step][-1] = new[step]
+            self._set_time_axis(channel_id, new["time_axis"])
+            histogram.replace_event(old, new)
 
     def get_latest_data(self):
         with QMutexLocker(self.mutex):
@@ -204,25 +242,15 @@ class CoincidenceLogicTab(QWidget):
         self.channels = channels or list(range(16))
         self.hardware_manager = hardware_manager
 
-        # Channel A timing reference for alignment
-        self.reference_timestamp = None
-        self.reference_time_axis_offset = 200.0  # Default offset
-        # Track recent Channel A timestamps for reference channel mode
-        self.ch_a_timestamps = deque(maxlen=500)
-
         # Reference channel selection: which channel is the t=0 reference
         self.reference_channel_id = "A"  # 'A' or 'B'
-
-        # Delta-T storage for coincident event pairs (METHOD 2)
-        self.delta_t_values = deque(maxlen=50000)  # timestamp_B - timestamp_A
-        # Track recent timestamps per channel for coincidence pairing
-        self.ch_b_timestamps = deque(maxlen=500)
 
         if len(self.channels) < 2:
             self.channels = list(range(2))
 
         # Event storage
         self.event_buffer = deque(maxlen=50000)
+        # one dictionary for each coincidence, see _add_coincidence
         self.coincidence_events = deque(maxlen=10000)
 
         self.coincidence_mode = False
@@ -253,9 +281,10 @@ class CoincidenceLogicTab(QWidget):
             "fast_threshold": 100,
             "fast_trig_backplane_delay": 0,
             "fast_trig_backplane_len": 200,
-            "chan_trig_stretch": 50,  # Further decreased for tighter validation window
-            "external_delay_len": 300,
-            "validation_window": 1000,
+            # long enough to validate both channels, see section 7 of the
+            # Pixie-16 manual
+            "chan_trig_stretch": 250,
+            "external_delay_len": 310,
         }
 
         self.sampling_period_ns = 2.0
@@ -272,34 +301,19 @@ class CoincidenceLogicTab(QWidget):
         # Created once in setup_plot, updated via setData() — never cleared.
         self.trace_items = {}
         self._histogram_fill_items = []
-        self._ref_channel_drawn_count = -1
 
         self.ch_a_event_count = 0
         self.ch_b_event_count = 0
         self.coincidence_count = 0
         self._data_dirty = False  # Set True when new data arrives, cleared after redraw
 
-        # Track timestamps of events that had a real trigger (above threshold)
-        self.triggered_timestamps = deque(maxlen=500)
-
-        # Validation statistics
-        self.ch_a_validation_stats = {
-            "blue_in_green_count": 0,
-            "yellow_valid_count": 0,
-            "total_events": 0,
-            "cross_channel_events": 0,
-            "cross_channel_aligned": 0,
-        }
-        self.ch_b_validation_stats = {
-            "blue_in_green_count": 0,
-            "yellow_valid_count": 0,
-            "total_events": 0,
-            "cross_channel_events": 0,
-            "cross_channel_aligned": 0,
-        }
+        # The latest event of each channel, to find coincidences
+        self._last_event = {"A": None, "B": None}
+        self.validation_stats = self._empty_stats()
         self.last_update_time = time.time()
 
         self.controls_widget = None
+        self.params_label = None  # part of the controls
 
         self.init_ui()
         self.setup_plot()
@@ -316,6 +330,23 @@ class CoincidenceLogicTab(QWidget):
         print(
             f"PIXIE-16 Binary Logic initialized - Ch{self.channel_a}(A) vs Ch{self.channel_b}(B), timer: {interval}ms"
         )
+
+    @staticmethod
+    def _empty_stats():
+        return {
+            channel_id: {"total_events": 0, "coincident": 0, "validated": 0}
+            for channel_id in ("A", "B")
+        }
+
+    def _reset_results(self):
+        """Forget all results, for example since they used other settings."""
+        self.binary_data.clear()
+        self.coincidence_events.clear()
+        self.ch_a_event_count = 0
+        self.ch_b_event_count = 0
+        self.coincidence_count = 0
+        self._last_event = {"A": None, "B": None}
+        self.validation_stats = self._empty_stats()
 
     def init_ui(self):
         layout = QVBoxLayout()
@@ -352,19 +383,22 @@ class CoincidenceLogicTab(QWidget):
         self.ch_a_combo = QComboBox()
         for ch in self.channels:
             self.ch_a_combo.addItem(f"Ch {ch}")
+        if self.channel_a in self.channels:
+            self.ch_a_combo.setCurrentIndex(self.channels.index(self.channel_a))
         self.ch_a_combo.currentIndexChanged.connect(self.update_channel_a)
         channel_layout.addRow("Channel A:", self.ch_a_combo)
 
         self.ch_b_combo = QComboBox()
         for ch in self.channels:
             self.ch_b_combo.addItem(f"Ch {ch}")
-        if len(self.channels) > 1:
-            self.ch_b_combo.setCurrentIndex(1)
+        if self.channel_b in self.channels:
+            self.ch_b_combo.setCurrentIndex(self.channels.index(self.channel_b))
         self.ch_b_combo.currentIndexChanged.connect(self.update_channel_b)
         channel_layout.addRow("Channel B:", self.ch_b_combo)
 
         self.ref_channel_combo = QComboBox()
         self.ref_channel_combo.addItems(["Channel A", "Channel B"])
+        self.ref_channel_combo.setCurrentIndex("AB".index(self.reference_channel_id))
         self.ref_channel_combo.currentIndexChanged.connect(
             self.update_reference_channel
         )
@@ -377,6 +411,8 @@ class CoincidenceLogicTab(QWidget):
                 "Reference Channel (Ref Fixed at t=0)",
             ]
         )
+        if self.display_mode == "reference_channel":
+            self.display_mode_combo.setCurrentIndex(1)
         self.display_mode_combo.currentTextChanged.connect(self.update_display_mode)
         channel_layout.addRow("Display Mode:", self.display_mode_combo)
 
@@ -397,38 +433,33 @@ class CoincidenceLogicTab(QWidget):
 
         self.ft_bp_delay_spin = QDoubleSpinBox()
         self.ft_bp_delay_spin.setRange(0, 1000)
-        self.ft_bp_delay_spin.setValue(0)
+        self.ft_bp_delay_spin.setValue(
+            self.hardware_params["fast_trig_backplane_delay"]
+        )
         self.ft_bp_delay_spin.setSuffix(" ns")
         self.ft_bp_delay_spin.valueChanged.connect(self.update_timing_params)
         timing_layout.addRow("FT BP Delay:", self.ft_bp_delay_spin)
 
         self.ft_bp_len_spin = QDoubleSpinBox()
         self.ft_bp_len_spin.setRange(10, 10000)
-        self.ft_bp_len_spin.setValue(200)
+        self.ft_bp_len_spin.setValue(self.hardware_params["fast_trig_backplane_len"])
         self.ft_bp_len_spin.setSuffix(" ns")
         self.ft_bp_len_spin.valueChanged.connect(self.update_timing_params)
         timing_layout.addRow("FT BP Length:", self.ft_bp_len_spin)
 
         self.chan_stretch_spin = QDoubleSpinBox()
         self.chan_stretch_spin.setRange(10, 10000)
-        self.chan_stretch_spin.setValue(50)  # Further decreased for tighter validation
+        self.chan_stretch_spin.setValue(self.hardware_params["chan_trig_stretch"])
         self.chan_stretch_spin.setSuffix(" ns")
         self.chan_stretch_spin.valueChanged.connect(self.update_timing_params)
         timing_layout.addRow("Chan Trig Stretch:", self.chan_stretch_spin)
 
         self.ext_delay_spin = QDoubleSpinBox()
         self.ext_delay_spin.setRange(0, 10000)
-        self.ext_delay_spin.setValue(300)
+        self.ext_delay_spin.setValue(self.hardware_params["external_delay_len"])
         self.ext_delay_spin.setSuffix(" ns")
         self.ext_delay_spin.valueChanged.connect(self.update_timing_params)
         timing_layout.addRow("External Delay:", self.ext_delay_spin)
-
-        self.validation_win_spin = QDoubleSpinBox()
-        self.validation_win_spin.setRange(100, 10000)
-        self.validation_win_spin.setValue(1000)
-        self.validation_win_spin.setSuffix(" ns")
-        self.validation_win_spin.valueChanged.connect(self.update_timing_params)
-        timing_layout.addRow("Validation Window:", self.validation_win_spin)
 
         self.apply_target_combo = QComboBox()
         self.apply_target_combo.addItems(
@@ -659,7 +690,6 @@ class CoincidenceLogicTab(QWidget):
 
     def clear_plot_safely(self):
         """Reset all trace data to empty. Rebuilds plot items via setup_plot."""
-        self._ref_channel_drawn_count = -1
         self.setup_plot()
 
     def create_control_buttons(self):
@@ -679,25 +709,14 @@ class CoincidenceLogicTab(QWidget):
 
     def update_channel_a(self):
         self.channel_a = self.channels[self.ch_a_combo.currentIndex()]
-        self.binary_data.clear()
-        self.ch_a_event_count = 0
-        self.ch_a_timestamps.clear()
-        self.ch_b_timestamps.clear()
-        self.delta_t_values.clear()
-        self.reference_timestamp = None
-        self.reference_time_axis_offset = 200.0
-        self.clear_plot_safely()
-        self.binary_plot.setTitle(f"Ch{self.channel_a} (A) vs Ch{self.channel_b} (B)")
-        self.update_params_display()
-        print(f"Channel A changed to Ch{self.channel_a} - time reference reset")
+        self._channels_changed()
 
     def update_channel_b(self):
         self.channel_b = self.channels[self.ch_b_combo.currentIndex()]
-        self.binary_data.clear()
-        self.ch_b_event_count = 0
-        self.ch_b_timestamps.clear()
-        self.ch_a_timestamps.clear()
-        self.delta_t_values.clear()
+        self._channels_changed()
+
+    def _channels_changed(self):
+        self._reset_results()
         self.clear_plot_safely()
         self.binary_plot.setTitle(f"Ch{self.channel_a} (A) vs Ch{self.channel_b} (B)")
         self.update_params_display()
@@ -705,10 +724,7 @@ class CoincidenceLogicTab(QWidget):
     def update_reference_channel(self):
         idx = self.ref_channel_combo.currentIndex()
         self.reference_channel_id = "A" if idx == 0 else "B"
-        # Reset data when reference changes
-        self.reference_timestamp = None
-        self._ref_channel_drawn_count = -1
-        self.binary_data.clear()
+        self._reset_results()
         self.clear_plot_safely()
         print(
             f"Reference channel changed to: {self.reference_channel_id} "
@@ -722,27 +738,24 @@ class CoincidenceLogicTab(QWidget):
         elif "Reference Channel" in mode_text:
             self.display_mode = "reference_channel"
 
-        # Reset everything when mode changes
-        self.reference_timestamp = None
-        self._ref_channel_drawn_count = -1
-        self.ch_a_timestamps.clear()
-        self.ch_b_timestamps.clear()
-        self.binary_data.ch_a_histogram.clear()
-        self.binary_data.ch_b_histogram.clear()
+        self._reset_results()
         self.clear_plot_safely()
         print(f"Display mode changed to: {self.display_mode}")
 
     def update_timing_params(self):
-        """Update internal parameters from spinboxes"""
+        """Update internal parameters from spinboxes.
+
+        The results so far used the old values and are removed.
+        """
         self.hardware_params.update(
             {
                 "fast_trig_backplane_delay": self.ft_bp_delay_spin.value(),
                 "fast_trig_backplane_len": self.ft_bp_len_spin.value(),
                 "chan_trig_stretch": self.chan_stretch_spin.value(),
                 "external_delay_len": self.ext_delay_spin.value(),
-                "validation_window": self.validation_win_spin.value(),
             }
         )
+        self._reset_results()
         self.update_params_display()
 
     def apply_timing_to_hardware(self):
@@ -752,9 +765,7 @@ class CoincidenceLogicTab(QWidget):
 
         try:
             # Convert ns to appropriate units
-            bp_delay_cycles = int(
-                self.hardware_params["fast_trig_backplane_delay"] / self.fpga_period_ns
-            )
+            bp_delay_us = self.hardware_params["fast_trig_backplane_delay"] / 1000.0
             bp_len_us = self.hardware_params["fast_trig_backplane_len"] / 1000.0
             chan_stretch_us = self.hardware_params["chan_trig_stretch"] / 1000.0
             ext_delay_us = self.hardware_params["external_delay_len"] / 1000.0
@@ -776,9 +787,7 @@ class CoincidenceLogicTab(QWidget):
 
             # Emit parameter changes for selected channels
             for channel in target_channels:
-                self.parameter_changed.emit(
-                    "FastTrigBackplaneEna", bp_delay_cycles, 0, channel
-                )
+                self.parameter_changed.emit("FtrigoutDelay", bp_delay_us, 0, channel)
                 self.parameter_changed.emit("FASTTRIGBACKLEN", bp_len_us, 0, channel)
                 self.parameter_changed.emit(
                     "ChanTrigStretch", chan_stretch_us, 0, channel
@@ -816,32 +825,9 @@ class CoincidenceLogicTab(QWidget):
         if self.auto_scale:
             self.auto_scale = False
             self.auto_scale_cb.setChecked(False)
-        if not enabled:
-            self.binary_plot.disableAutoRange()
 
     def clear_histograms(self):
-        self.binary_data.ch_a_histogram.clear()
-        self.binary_data.ch_b_histogram.clear()
-        self.ch_a_event_count = 0
-        self.ch_b_event_count = 0
-        self.triggered_timestamps.clear()
-        self.delta_t_values.clear()
-
-        # Clear validation statistics
-        self.ch_a_validation_stats = {
-            "blue_in_green_count": 0,
-            "yellow_valid_count": 0,
-            "total_events": 0,
-            "cross_channel_events": 0,
-            "cross_channel_aligned": 0,
-        }
-        self.ch_b_validation_stats = {
-            "blue_in_green_count": 0,
-            "yellow_valid_count": 0,
-            "total_events": 0,
-            "cross_channel_events": 0,
-            "cross_channel_aligned": 0,
-        }
+        self._reset_results()
         print("Histograms and validation statistics cleared")
 
     def add_event_with_trace(self, event, trace_data):
@@ -852,276 +838,188 @@ class CoincidenceLogicTab(QWidget):
             self._data_dirty = True
             self.event_buffer.append((event, trace_data))
 
-            if event.channel == self.channel_a:
-                self.ch_a_timestamps.append(event.timestamp)
-                binary_results = self.compute_binary_logic(
-                    trace_data, event.channel, event.timestamp, "A"
-                )
-                if binary_results:
-                    self.ch_a_event_count += 1
-                    self.triggered_timestamps.append((event.channel, event.timestamp))
-                    self.binary_data.add_channel_data("A", binary_results)
-                    # Compute delta-T for coincident pairs (A arrived, look for recent B)
-                    self._record_delta_t(event.timestamp, "A")
+            # only while the tab is shown
+            if not self.update_timer.isActive():
+                return
 
+            if event.channel == self.channel_a:
+                self._add_triggered_event("A", event, trace_data)
             if event.channel == self.channel_b:
-                self.ch_b_timestamps.append(event.timestamp)
-                binary_results = self.compute_binary_logic(
-                    trace_data, event.channel, event.timestamp, "B"
-                )
-                if binary_results:
-                    self.ch_b_event_count += 1
-                    self.triggered_timestamps.append((event.channel, event.timestamp))
-                    self.binary_data.add_channel_data("B", binary_results)
-                    # Compute delta-T for coincident pairs (B arrived, look for recent A)
-                    self._record_delta_t(event.timestamp, "B")
+                self._add_triggered_event("B", event, trace_data)
 
         except Exception as e:
             print(f"ERROR in add_event_with_trace: {e}")
 
-    def _record_delta_t(self, event_timestamp, arriving_channel_id):
-        """Record delta-T (timestamp_B - timestamp_A) for coincident event pairs.
+    def _add_triggered_event(self, channel_id, event, trace_data):
+        """Calculate the logic for a new event, and for its partner.
 
-        Only compares against the most recent event from the other channel
-        to avoid false coincidences from deep buffer searches.
+        The first event of a coincidence was already shown without one when
+        the second event arrives, so its signals are replaced.
         """
-        window_ns = self.hardware_params.get("validation_window", 1000)
-
-        if arriving_channel_id == "B":
-            other_timestamps = self.ch_a_timestamps
-        else:
-            other_timestamps = self.ch_b_timestamps
-
-        if len(other_timestamps) == 0:
+        trigger_index = self._find_trigger(trace_data)
+        if trigger_index is None:
+            # skip the event, so that channels without a signal do not
+            # accumulate empty data
             return
 
-        # Only compare against the most recent event from the other channel
-        nearest_ts = other_timestamps[-1]
-        time_diff = abs(nearest_ts - event_timestamp)
-        if time_diff <= window_ns:
-            if arriving_channel_id == "B":
-                delta_t_ns = event_timestamp - nearest_ts
-            else:
-                delta_t_ns = nearest_ts - event_timestamp
-            self.delta_t_values.append(delta_t_ns)
+        # an integer of numpy could be unsigned: differences would wrap around
+        timestamp = event.timestamp
+        if isinstance(timestamp, np.integer):
+            timestamp = int(timestamp)
 
-    def compute_binary_logic(self, raw_trace, channel, event_timestamp, channel_id):
+        new = TriggeredEvent(timestamp, len(trace_data), trigger_index)
+        partner_id = "B" if channel_id == "A" else "A"
+        partner = self._last_event[partner_id]
+        if self.channel_a == self.channel_b or not self._in_coincidence(new, partner):
+            partner = None
+
+        new.results = self.compute_binary_logic(channel_id, new, partner)
+        self.binary_data.add_channel_data(channel_id, new.results)
+        self._last_event[channel_id] = new
+        self.validation_stats[channel_id]["total_events"] += 1
+        if channel_id == "A":
+            self.ch_a_event_count += 1
+        else:
+            self.ch_b_event_count += 1
+
+        if partner is None:
+            return
+
+        self._count_coincident_event(channel_id, new)
+        if not partner.coincident:
+            old = partner.results
+            partner.results = self.compute_binary_logic(partner_id, partner, new)
+            self.binary_data.replace_channel_data(partner_id, old, partner.results)
+            self._count_coincident_event(partner_id, partner)
+
+        if channel_id == "A":
+            self._add_coincidence(new, partner)
+        else:
+            self._add_coincidence(partner, new)
+
+    def _in_coincidence(self, event, other):
+        """Do the stretched triggers of the two events overlap?
+
+        Both are delayed by the same time, so that only their length matters.
+        """
+        if other is None:
+            return False
+        difference = abs(event.timestamp - other.timestamp)
+        return difference < self.hardware_params["fast_trig_backplane_len"]
+
+    @staticmethod
+    def _is_validated(results):
+        return bool(results["validated_trig_for_processing"].any())
+
+    def _count_coincident_event(self, channel_id, event):
+        event.coincident = True
+        stats = self.validation_stats[channel_id]
+        stats["coincident"] += 1
+        if self._is_validated(event.results):
+            stats["validated"] += 1
+
+    def _add_coincidence(self, a, b):
+        self.coincidence_count += 1
+        self.coincidence_events.append(
+            {
+                "channel_a": self.channel_a,
+                "timestamp_a": a.timestamp,
+                "validated_a": self._is_validated(a.results),
+                "channel_b": self.channel_b,
+                "timestamp_b": b.timestamp,
+                "validated_b": self._is_validated(b.results),
+                "time_difference_ns": b.timestamp - a.timestamp,
+            }
+        )
+
+    def _find_trigger(self, raw_trace):
+        """The first sample at which the fast filter crosses the threshold, or None."""
         if len(raw_trace) < 20:
             return None
+        raw_trace = np.asarray(raw_trace, dtype=np.uint16)
 
-        if not self.update_timer.isActive():
-            return None
-
+        # the fast filter crosses FastThresh/FastLength, which is
+        # 5 * TRIGGER_THRESHOLD (fast_threshold)
+        threshold = 5 * self.hardware_params.get("fast_threshold", 100)
+        fast_L_us = self.hardware_params.get("fast_L", 2) * 0.01
+        fast_G_us = self.hardware_params.get("fast_G", 2) * 0.01
         try:
-            raw_trace = np.asarray(raw_trace, dtype=np.uint16)
-            trace_length = len(raw_trace)
+            # aligned with the trace (NaN where it cannot be calculated)
+            fast_filter = calculate_filter(
+                raw_trace[np.newaxis, :], L=fast_L_us, G=fast_G_us, filter_range=0
+            )[0]
+        except Exception:
+            return None  # for example a trace that is too short for the filter
 
-            # Time axis calculation based on selected display mode
-            FIXED_TRIGGER_POSITION = 100  # Sample position where trigger occurs
-            trigger_time_ns = FIXED_TRIGGER_POSITION * self.sampling_period_ns
-
-            if self.display_mode == "trigger_aligned":
-                # MODE 1: Trigger-Aligned (Stack on Triggers)
-                # Both channels align their trigger points to t=0
-                time_axis = (
-                    np.arange(trace_length) * self.sampling_period_ns - trigger_time_ns
-                )
-
-            elif self.display_mode == "reference_channel":
-                # MODE 2: Reference Channel — selected reference at t=0, other shows signed ns offset
-                is_reference = channel_id == self.reference_channel_id
-                if is_reference:
-                    # Reference channel always plots at t=0
-                    time_axis = (
-                        np.arange(trace_length) * self.sampling_period_ns
-                        - trigger_time_ns
-                    )
-                else:
-                    # Non-reference channel: offset by timestamp difference to nearest coincident ref event
-                    ref_timestamps = (
-                        self.ch_a_timestamps
-                        if self.reference_channel_id == "A"
-                        else self.ch_b_timestamps
-                    )
-                    window_ns = self.hardware_params.get("validation_window", 1000)
-                    timestamp_diff_ns = 0
-                    if len(ref_timestamps) > 0:
-                        # Only use the most recent reference event
-                        latest_ref_ts = ref_timestamps[-1]
-                        time_diff = abs(latest_ref_ts - event_timestamp)
-                        if time_diff <= window_ns:
-                            timestamp_diff_ns = event_timestamp - latest_ref_ts
-                    time_axis = (
-                        np.arange(trace_length) * self.sampling_period_ns
-                        - trigger_time_ns
-                        + timestamp_diff_ns
-                    )
-
-            else:
-                # Fallback - trigger aligned
-                time_axis = (
-                    np.arange(trace_length) * self.sampling_period_ns - trigger_time_ns
-                )
-
-            baseline_samples = min(100, trace_length // 3)
-            baseline = np.mean(raw_trace[:baseline_samples])
-            # the fast filter crosses FastThresh/FastLength, which is
-            # 5 * TRIGGER_THRESHOLD (fast_threshold)
-            threshold = 5 * self.hardware_params.get("fast_threshold", 100)
-
-            # STEP 1: Local Fast Trigger
-            try:
-                fast_L_us = self.hardware_params.get("fast_L", 2) * 0.01
-                fast_G_us = self.hardware_params.get("fast_G", 2) * 0.01
-
-                fast_result = calculate_filter(
-                    raw_trace[np.newaxis, :], L=fast_L_us, G=fast_G_us, filter_range=0
-                )
-
-                # aligned with the trace (NaN where it cannot be calculated)
-                fast_filter = fast_result[0]
-
-                trigger_indices = np.where(fast_filter > threshold)[0]
-                if len(trigger_indices) > 0:
-                    first_trigger_idx = trigger_indices[0]
-                    first_trigger_time_ns = time_axis[first_trigger_idx]
-
-                    local_fast_trigger = np.zeros(trace_length, dtype=np.int8)
-                    pulse_samples = int(10 / self.sampling_period_ns)
-                    pulse_end = min(first_trigger_idx + pulse_samples, trace_length)
-                    local_fast_trigger[first_trigger_idx:pulse_end] = 1
-                else:
-                    local_fast_trigger = np.zeros(trace_length, dtype=np.int8)
-                    first_trigger_time_ns = None
-
-            except Exception as e:
-                local_fast_trigger = np.zeros(trace_length, dtype=np.int8)
-                first_trigger_time_ns = None
-
-            if first_trigger_time_ns is None:
-                # No real trigger found - skip this event entirely so channels
-                # with no signal/input don't accumulate empty data
-                return None
-
-            # STEP 2: Fast Trigger Backplane
-            bp_delay_ns = self.hardware_params["fast_trig_backplane_delay"]
-            bp_len_ns = self.hardware_params["fast_trig_backplane_len"]
-
-            fast_trigger_bp = np.zeros(trace_length, dtype=np.int8)
-            bp_start_time = first_trigger_time_ns + bp_delay_ns
-            bp_end_time = bp_start_time + bp_len_ns
-
-            bp_start_idx = np.searchsorted(time_axis, bp_start_time)
-            bp_end_idx = np.searchsorted(time_axis, bp_end_time)
-            if bp_start_idx < trace_length and bp_end_idx <= trace_length:
-                fast_trigger_bp[bp_start_idx:bp_end_idx] = 1
-
-            # STEP 3: Channel Trigger (AND of A and B)
-            other_channel = self.channel_b if channel_id == "A" else self.channel_a
-            other_had_trigger = self._check_other_channel_trigger(
-                other_channel, event_timestamp
-            )
-
-            chan_trig = np.zeros(trace_length, dtype=np.int8)
-            if other_had_trigger:
-                coinc_delay_ns = 110
-                coinc_time = first_trigger_time_ns + bp_delay_ns + coinc_delay_ns
-                coinc_idx = np.searchsorted(time_axis, coinc_time)
-
-                coinc_pulse_samples = int(10 / self.sampling_period_ns)
-                coinc_end_idx = min(coinc_idx + coinc_pulse_samples, trace_length)
-                if coinc_idx < trace_length:
-                    chan_trig[coinc_idx:coinc_end_idx] = 1
-                    self.coincidence_count += 1
-
-            # STEPS 4-6 only fire when there is a real coincidence (chan_trig)
-            chan_validation_trig = np.zeros(trace_length, dtype=np.int8)
-            local_fast_for_processing = np.zeros(trace_length, dtype=np.int8)
-            validated_trig_for_processing = np.zeros(trace_length, dtype=np.int8)
-
-            stats_key = (
-                "ch_a_validation_stats"
-                if channel_id == "A"
-                else "ch_b_validation_stats"
-            )
-            stats = getattr(self, stats_key)
-            stats["total_events"] += 1
-
-            if other_had_trigger:
-                # STEP 4: Channel Validation Trigger (green window)
-                chan_stretch_ns = self.hardware_params["chan_trig_stretch"]
-                ext_delay_ns = self.hardware_params["external_delay_len"]
-                validation_delay_ns = bp_delay_ns + ext_delay_ns
-                validation_start_time = first_trigger_time_ns + validation_delay_ns
-                validation_end_time = validation_start_time + chan_stretch_ns
-
-                val_start_idx = np.searchsorted(time_axis, validation_start_time)
-                val_end_idx = np.searchsorted(time_axis, validation_end_time)
-
-                if val_start_idx < trace_length and val_end_idx <= trace_length:
-                    chan_validation_trig[val_start_idx:val_end_idx] = 1
-
-                # STEP 5: Local Fast for Processing (blue pulse centered in green)
-                if np.any(chan_validation_trig > 0):
-                    green_indices = np.where(chan_validation_trig > 0)[0]
-                    green_start_idx = green_indices[0]
-                    green_duration_samples = green_indices[-1] - green_start_idx + 1
-
-                    blue_pulse_samples = int(10 / self.sampling_period_ns)
-                    blue_center_idx = green_start_idx + green_duration_samples // 2
-                    blue_start_idx = max(0, blue_center_idx - blue_pulse_samples // 2)
-                    blue_end_idx = min(
-                        trace_length, blue_start_idx + blue_pulse_samples
-                    )
-
-                    if blue_start_idx < trace_length:
-                        local_fast_for_processing[blue_start_idx:blue_end_idx] = 1
-
-                # STEP 6: Validated Trigger for Processing (AND of steps 4 & 5)
-                validated_trig_for_processing = (
-                    local_fast_for_processing & chan_validation_trig
-                )
-
-                # Update validation statistics
-                stats["cross_channel_events"] += 1
-                if np.any(chan_validation_trig > 0):
-                    stats["cross_channel_aligned"] += 1
-                if np.any(local_fast_for_processing & chan_validation_trig):
-                    stats["blue_in_green_count"] += 1
-                if np.any(validated_trig_for_processing > 0):
-                    stats["yellow_valid_count"] += 1
-
-            return {
-                "local_fast_trigger": local_fast_trigger,
-                "fast_trigger_bp": fast_trigger_bp,
-                "chan_trig": chan_trig,
-                "chan_validation_trig": chan_validation_trig,
-                "local_fast_for_processing": local_fast_for_processing,
-                "validated_trig_for_processing": validated_trig_for_processing,
-                "time_axis": time_axis,
-                "timestamp": event_timestamp,
-                "channel": channel,
-            }
-
-        except Exception as e:
-            print(f"ERROR compute_binary_logic Ch{channel}: {e}")
+        trigger_indices = np.where(fast_filter > threshold)[0]
+        if len(trigger_indices) == 0:
             return None
+        return int(trigger_indices[0])
 
-    def _check_other_channel_trigger(
-        self, other_channel, event_timestamp, window_ns=None
-    ):
-        if window_ns is None:
-            window_ns = self.hardware_params.get("validation_window", 1000)
+    def compute_binary_logic(self, channel_id, event, partner=None):
+        """The signals of the trigger logic for one event.
 
-        # Only compare against the MOST RECENT event from the other channel.
-        # Searching through all 500 buffered timestamps causes false coincidences
-        # at any reasonable event rate.
-        for ch, ts in reversed(self.triggered_timestamps):
-            if ch == other_channel:
-                time_diff_ns = abs(ts - event_timestamp)
-                return time_diff_ns <= window_ns  # Only check the latest one
+        Follows sections 3.3.11.4 and 7 of the Pixie-16 manual: the fast
+        trigger of each channel is delayed and stretched, and the overlap
+        of both is the coincidence. It opens the validation window of the
+        channel. The event is recorded if its own fast trigger, delayed by
+        the external delay, falls into this window.
 
-        return False
+        `partner` is the event of the other channel, if there is a
+        coincidence.
+        """
+        bp_delay = self.hardware_params["fast_trig_backplane_delay"]
+        bp_len = self.hardware_params["fast_trig_backplane_len"]
+        stretch = self.hardware_params["chan_trig_stretch"]
+        external_delay = self.hardware_params["external_delay_len"]
+        period = self.sampling_period_ns
+
+        # The trigger is at t=0. With a reference channel, the other channel
+        # is shifted by the time difference to it.
+        start = -TRIGGER_SAMPLE * period
+        if (
+            partner is not None
+            and self.display_mode == "reference_channel"
+            and channel_id != self.reference_channel_id
+        ):
+            start += event.timestamp - partner.timestamp
+
+        trigger = start + event.trigger_index * period
+
+        # the logic can take longer than the trace
+        last_signal = trigger + max(
+            bp_delay + bp_len + COINCIDENCE_DELAY_NS + stretch,
+            external_delay + PULSE_NS,
+        )
+        samples = max(event.trace_length, int((last_signal - start) / period) + 25)
+        time_axis = start + np.arange(samples) * period
+
+        def signal(begin, length):
+            first, last = np.searchsorted(time_axis, [begin, begin + length])
+            result = np.zeros(samples, dtype=np.int8)
+            result[first:last] = 1
+            return result
+
+        results = {
+            "local_fast_trigger": signal(trigger, PULSE_NS),
+            "fast_trigger_bp": signal(trigger + bp_delay, bp_len),
+            "time_axis": time_axis,
+        }
+        if partner is None:
+            for step in self._STEPS_A[2:]:
+                results[step] = np.zeros(samples, dtype=np.int8)
+            return results
+
+        # the overlap starts with the later one of the two triggers
+        later = max(0, partner.timestamp - event.timestamp)
+        coincidence = trigger + bp_delay + later + COINCIDENCE_DELAY_NS
+        window = signal(coincidence, stretch)
+        delayed_trigger = signal(trigger + external_delay, PULSE_NS)
+        results["chan_trig"] = signal(coincidence, PULSE_NS)
+        results["chan_validation_trig"] = window
+        results["local_fast_for_processing"] = delayed_trigger
+        results["validated_trig_for_processing"] = window & delayed_trigger
+        return results
 
     # Shared constants for all visualization modes
     _COLORS = {
@@ -1184,48 +1082,14 @@ class CoincidenceLogicTab(QWidget):
                     self.last_update_time = time.time()
                 return
 
-            is_ref_mode = self.display_mode == "reference_channel"
-            ref_id = self.reference_channel_id
-
-            # Update Channel A traces
-            if has_ch_a:
-                # In ref mode, draw reference channel ONCE then freeze it forever.
-                # _ref_channel_drawn_count >= 0 means it has been drawn already.
-                skip = (
-                    is_ref_mode and ref_id == "A" and self._ref_channel_drawn_count >= 0
+            for step in self._STEPS_A:
+                self._update_trace(
+                    "A", step, data["ch_a"][step], data["ch_a_time_axis"]
                 )
-                if not skip:
-                    for step in self._STEPS_A:
-                        self._update_trace(
-                            "A", step, data["ch_a"][step], data["ch_a_time_axis"]
-                        )
-                    if is_ref_mode and ref_id == "A":
-                        self._ref_channel_drawn_count = self.ch_a_event_count
-            else:
-                if not (
-                    is_ref_mode and ref_id == "A" and self._ref_channel_drawn_count >= 0
-                ):
-                    for step in self._STEPS_A:
-                        self._update_trace("A", step, None, None)
-
-            # Update Channel B traces
-            if has_ch_b:
-                skip = (
-                    is_ref_mode and ref_id == "B" and self._ref_channel_drawn_count >= 0
+            for step in self._STEPS_B:
+                self._update_trace(
+                    "B", step, data["ch_b"][step], data["ch_b_time_axis"]
                 )
-                if not skip:
-                    for step in self._STEPS_B:
-                        self._update_trace(
-                            "B", step, data["ch_b"][step], data["ch_b_time_axis"]
-                        )
-                    if is_ref_mode and ref_id == "B":
-                        self._ref_channel_drawn_count = self.ch_b_event_count
-            else:
-                if not (
-                    is_ref_mode and ref_id == "B" and self._ref_channel_drawn_count >= 0
-                ):
-                    for step in self._STEPS_B:
-                        self._update_trace("B", step, None, None)
 
             # One-shot x-range fit after all setData() calls.
             if self.auto_scale:
@@ -1245,9 +1109,6 @@ class CoincidenceLogicTab(QWidget):
             traceback.print_exc()
 
     def _update_status_labels(self):
-        total_a = self.binary_data.ch_a_histogram.total_events
-        total_b = self.binary_data.ch_b_histogram.total_events
-
         self.status_label.setText(
             f"Ch{self.channel_a}(A):{self.ch_a_event_count} | "
             f"Ch{self.channel_b}(B):{self.ch_b_event_count} | "
@@ -1255,41 +1116,17 @@ class CoincidenceLogicTab(QWidget):
             f"{time.strftime('%H:%M:%S')}"
         )
 
-        ch_a_blue_pct = (
-            100
-            * self.ch_a_validation_stats["blue_in_green_count"]
-            / max(1, self.ch_a_validation_stats["total_events"])
-        )
-        ch_a_yellow_pct = (
-            100
-            * self.ch_a_validation_stats["yellow_valid_count"]
-            / max(1, self.ch_a_validation_stats["total_events"])
-        )
-        ch_a_cross_pct = (
-            100
-            * self.ch_a_validation_stats["cross_channel_aligned"]
-            / max(1, self.ch_a_validation_stats["cross_channel_events"])
-        )
-        ch_b_blue_pct = (
-            100
-            * self.ch_b_validation_stats["blue_in_green_count"]
-            / max(1, self.ch_b_validation_stats["total_events"])
-        )
-        ch_b_yellow_pct = (
-            100
-            * self.ch_b_validation_stats["yellow_valid_count"]
-            / max(1, self.ch_b_validation_stats["total_events"])
-        )
-        ch_b_cross_pct = (
-            100
-            * self.ch_b_validation_stats["cross_channel_aligned"]
-            / max(1, self.ch_b_validation_stats["cross_channel_events"])
+        self.hist_stats_label.setText(
+            " | ".join(self._stats_text(channel_id) for channel_id in ("A", "B"))
         )
 
-        self.hist_stats_label.setText(
-            f"Events: A={total_a}, B={total_b} | "
-            f"A: Blue@Green={ch_a_blue_pct:.0f}%, Yellow={ch_a_yellow_pct:.0f}%, CrossAlign={ch_a_cross_pct:.0f}% | "
-            f"B: Blue@Green={ch_b_blue_pct:.0f}%, Yellow={ch_b_yellow_pct:.0f}%, CrossAlign={ch_b_cross_pct:.0f}%"
+    def _stats_text(self, channel_id):
+        stats = self.validation_stats[channel_id]
+        coincident = 100 * stats["coincident"] / max(1, stats["total_events"])
+        validated = 100 * stats["validated"] / max(1, stats["total_events"])
+        return (
+            f"{channel_id}: {stats['total_events']} events, "
+            f"{coincident:.0f}% in coincidence, {validated:.0f}% validated"
         )
 
     def plot_histograms(self):
@@ -1382,98 +1219,23 @@ class CoincidenceLogicTab(QWidget):
         step_x, step_y = self._build_step_data(binary_data, time_axis, yo)
         item.setData(step_x, step_y)
 
-    def update_hardware_params(self):
-        if not self.hardware_manager:
-            return
+    @staticmethod
+    def _timing_text(params):
+        """The timing parameters of a channel (given in us) as text in ns."""
 
-        try:
-            for channel in [self.channel_a, self.channel_b]:
-                hw_params = self.hardware_manager.get_hardware_timing_parameters(
-                    channel
-                )
-                if hw_params:
-                    # Read trigger parameters
-                    trigger_risetime_us = hw_params.get("TRIGGER_RISETIME", 0.02)
-                    trigger_flattop_us = hw_params.get("TRIGGER_FLATTOP", 0.02)
+        def ns(*names):
+            # one parameter has different names in the SDK and in settings files
+            for name in names:
+                if name in params:
+                    return f"{params[name] * 1000:.0f}ns"
+            return "unknown"
 
-                    self.hardware_params.update(
-                        {
-                            "fast_L": int(
-                                trigger_risetime_us * 100
-                            ),  # Convert to FPGA cycles
-                            "fast_G": int(trigger_flattop_us * 100),
-                            "fast_threshold": int(
-                                hw_params.get("TRIGGER_THRESHOLD", 100)
-                            ),
-                        }
-                    )
-
-                    # Try to read timing parameters from hardware
-                    # These come from DSP variables (see variables.py)
-                    all_params = self.hardware_manager.get_all_parameters(0, channel)
-
-                    if "FastTrigBackplaneEna" in all_params:
-                        # This is in FPGA cycles, convert to ns
-                        self.hardware_params["fast_trig_backplane_delay"] = (
-                            all_params["FastTrigBackplaneEna"] * self.fpga_period_ns
-                        )
-                        self.ft_bp_delay_spin.setValue(
-                            self.hardware_params["fast_trig_backplane_delay"]
-                        )
-
-                    if "FastTrigBackLen" in all_params:
-                        # In microseconds, convert to ns
-                        self.hardware_params["fast_trig_backplane_len"] = (
-                            all_params["FastTrigBackLen"] * 1000
-                        )
-                        self.ft_bp_len_spin.setValue(
-                            self.hardware_params["fast_trig_backplane_len"]
-                        )
-
-                    if "ChanTrigStretch" in all_params:
-                        # In microseconds, convert to ns
-                        self.hardware_params["chan_trig_stretch"] = (
-                            all_params["ChanTrigStretch"] * 1000
-                        )
-                        self.chan_stretch_spin.setValue(
-                            self.hardware_params["chan_trig_stretch"]
-                        )
-
-                    if "ExternDelayLen" in all_params:
-                        # In microseconds, convert to ns
-                        self.hardware_params["external_delay_len"] = (
-                            all_params["ExternDelayLen"] * 1000
-                        )
-                        self.ext_delay_spin.setValue(
-                            self.hardware_params["external_delay_len"]
-                        )
-
-                    print(f"Loaded hardware parameters from Ch{channel}:")
-                    print(
-                        f"  Fast L/G: {self.hardware_params['fast_L']}/{self.hardware_params['fast_G']} FPGA cycles"
-                    )
-                    print(
-                        f"  BP Delay: {self.hardware_params['fast_trig_backplane_delay']:.1f} ns"
-                    )
-                    print(
-                        f"  BP Length: {self.hardware_params['fast_trig_backplane_len']:.1f} ns"
-                    )
-                    print(
-                        f"  Chan Stretch: {self.hardware_params['chan_trig_stretch']:.1f} ns"
-                    )
-                    print(
-                        f"  Ext Delay: {self.hardware_params['external_delay_len']:.1f} ns"
-                    )
-
-                    break  # Use first channel's parameters
-
-            self.update_params_display()
-
-        except Exception as e:
-            print(f"Hardware param update failed: {e}")
-            import traceback
-
-            traceback.print_exc()
+        return (
+            f"BP Delay: {ns('FtrigoutDelay')}, "
+            f"BP Len: {ns('FASTTRIGBACKLEN', 'FastTrigBackLen')}, "
+            f"Stretch: {ns('ChanTrigStretch')}, "
+            f"Ext Delay: {ns('ExternDelayLen')}"
+        )
 
     def update_params_display(self):
         # Get hardware settings for both channels if hardware manager is available
@@ -1485,37 +1247,13 @@ class CoincidenceLogicTab(QWidget):
                 # Channel A settings
                 params_a = self.hardware_manager.get_all_parameters(0, self.channel_a)
                 if params_a:
-                    bp_delay_a = (
-                        params_a.get("FastTrigBackplaneEna", 0) * self.fpga_period_ns
-                    )
-                    bp_len_a = params_a.get("FastTrigBackLen", 0) * 1000
-                    chan_stretch_a = params_a.get("ChanTrigStretch", 0) * 1000
-                    ext_delay_a = params_a.get("ExternDelayLen", 0) * 1000
-
-                    ch_a_settings = (
-                        f"BP Delay: {bp_delay_a:.0f}ns, "
-                        f"BP Len: {bp_len_a:.0f}ns, "
-                        f"Stretch: {chan_stretch_a:.0f}ns, "
-                        f"Ext Delay: {ext_delay_a:.0f}ns"
-                    )
+                    ch_a_settings = self._timing_text(params_a)
 
                 # Channel B settings
                 params_b = self.hardware_manager.get_all_parameters(0, self.channel_b)
                 if params_b:
-                    bp_delay_b = (
-                        params_b.get("FastTrigBackplaneEna", 0) * self.fpga_period_ns
-                    )
-                    bp_len_b = params_b.get("FastTrigBackLen", 0) * 1000
-                    chan_stretch_b = params_b.get("ChanTrigStretch", 0) * 1000
-                    ext_delay_b = params_b.get("ExternDelayLen", 0) * 1000
-
-                    ch_b_settings = (
-                        f"BP Delay: {bp_delay_b:.0f}ns, "
-                        f"BP Len: {bp_len_b:.0f}ns, "
-                        f"Stretch: {chan_stretch_b:.0f}ns, "
-                        f"Ext Delay: {ext_delay_b:.0f}ns"
-                    )
-            except Exception as e:
+                    ch_b_settings = self._timing_text(params_b)
+            except Exception:
                 ch_a_settings = "Error reading"
                 ch_b_settings = "Error reading"
 
@@ -1528,24 +1266,15 @@ class CoincidenceLogicTab(QWidget):
             f"<small>BP Delay: {self.hardware_params['fast_trig_backplane_delay']:.0f}ns, "
             f"BP Len: {self.hardware_params['fast_trig_backplane_len']:.0f}ns, "
             f"Stretch: {self.hardware_params['chan_trig_stretch']:.0f}ns, "
-            f"Ext Delay: {self.hardware_params['external_delay_len']:.0f}ns, "
-            f"Validation: {self.hardware_params['validation_window']:.0f}ns</small>"
+            f"Ext Delay: {self.hardware_params['external_delay_len']:.0f}ns</small>"
         )
-        if hasattr(self, "params_label"):
+        if self.params_label is not None:
             self.params_label.setText(params_text)
 
     def clear_data(self):
         try:
             self.event_buffer.clear()
-            self.coincidence_events.clear()
-            self.binary_data.clear()
-            self.ch_a_event_count = 0
-            self.ch_b_event_count = 0
-            self.coincidence_count = 0
-            self.triggered_timestamps.clear()
-            self.ch_a_timestamps.clear()
-            self.ch_b_timestamps.clear()
-            self.delta_t_values.clear()
+            self._reset_results()
 
             self.clear_plot_safely()
 
@@ -1586,24 +1315,7 @@ class CoincidenceLogicTab(QWidget):
             return
 
         try:
-            export_data = []
-            for i, coinc_event in enumerate(self.coincidence_events):
-                center_timestamp = coinc_event.center_event.timestamp
-                center_channel = coinc_event.center_event.channel
-
-                for event, time_diff in zip(
-                    coinc_event.associated_events, coinc_event.time_differences
-                ):
-                    export_data.append(
-                        {
-                            "coincidence_id": i,
-                            "center_channel": center_channel,
-                            "center_timestamp": center_timestamp,
-                            "associated_channel": event[0].channel,
-                            "associated_timestamp": event[0].timestamp,
-                            "time_difference_ns": time_diff,
-                        }
-                    )
+            export_data = list(self.coincidence_events)
 
             # Get unified data directory path
             from .data_manager import find_data_storage_manager
@@ -1614,15 +1326,14 @@ class CoincidenceLogicTab(QWidget):
             )
 
             with open(export_path, "w", newline="") as csvfile:
-                if export_data:
-                    writer = csv.DictWriter(csvfile, fieldnames=export_data[0].keys())
-                    writer.writeheader()
-                    writer.writerows(export_data)
+                writer = csv.DictWriter(csvfile, fieldnames=export_data[0].keys())
+                writer.writeheader()
+                writer.writerows(export_data)
 
             QMessageBox.information(
                 self,
                 "Export Complete",
-                f"Exported {len(export_data)} events to {export_path}",
+                f"Exported {len(export_data)} coincidences to {export_path}",
             )
         except Exception as e:
             QMessageBox.critical(self, "Export Failed", f"Error: {e}")
@@ -1652,18 +1363,17 @@ class CoincidenceLogicTab(QWidget):
             self.channel_a = self.channels[0] if self.channels else 0
         if self.channel_b not in self.channels:
             self.channel_b = (
-                self.channels[1] if len(self.channels) > 1 else self.channels[0]
+                self.channels[1] if len(self.channels) > 1 else self.channel_a
             )
 
         # Recreate controls widget with new channels
         if hasattr(self, "controls_widget") and self.controls_widget:
             self.controls_widget.setParent(None)
             self.controls_widget = None
+            self.params_label = None
 
         if old_channels != self.channels:
-            self.binary_data.clear()
-            self.ch_a_event_count = 0
-            self.ch_b_event_count = 0
+            self._reset_results()
 
         self.update_params_display()
 
@@ -1677,8 +1387,6 @@ class CoincidenceLogicTab(QWidget):
             self.binary_data.clear()
             self.event_buffer.clear()
             self.coincidence_events.clear()
-            self.triggered_timestamps.clear()
-            self.delta_t_values.clear()
 
             self.clear_plot_safely()
 
