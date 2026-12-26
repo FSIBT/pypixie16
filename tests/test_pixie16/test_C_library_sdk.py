@@ -1,5 +1,6 @@
 """Tests for the ctypes wrapper around XIA's SDK (no hardware needed)."""
 
+import ctypes
 import subprocess
 import sys
 import textwrap
@@ -393,3 +394,54 @@ def test_init_system_missing_log_directory_warns(monkeypatch, capsys):
     )
     assert SDK.init_system([2])
     assert "does not exist" in capsys.readouterr().err
+
+
+class FakeModuleLibrary:
+    """XIA's functions for the module information, as in different versions."""
+
+    def __init__(self, layout=None, channels_in_first_call=0):
+        self.channels_in_first_call = channels_in_first_call
+        if layout is not None:
+
+            def get_module_info(module, cfg):
+                config = ctypes.cast(cfg, ctypes.POINTER(layout)).contents
+                config.adc_bit_resolution = 14
+                config.adc_sampling_frequency = 500
+                config.number = module.value
+                config.number_of_channels = 16
+                config.revision = 15
+                config.serial_number = 1240
+                config.slot = 7
+                return 0
+
+            self.PixieGetModuleInfo = get_module_info
+
+    def Pixie16ReadModuleInfo(self, module, rev, sn, adc_bits, adc_msps, num_channels):
+        rev._obj.value = 15
+        sn._obj.value = 1240
+        adc_bits._obj.value = 14
+        adc_msps._obj.value = 500
+        num_channels._obj.value = self.channels_in_first_call
+        return 0
+
+
+@pytest.mark.parametrize(
+    "library, expected",
+    [
+        (FakeModuleLibrary(), 0),  # before 3.3
+        (FakeModuleLibrary(channels_in_first_call=16), 16),  # 3.3 to 3.5.1
+        (FakeModuleLibrary(SDK._ModuleConfig36), 16),  # 3.6.0 to 4.0.0
+        (FakeModuleLibrary(SDK._ModuleConfig41), 16),  # 4.1.0 and later
+    ],
+)
+def test_read_module_info_number_of_channels(monkeypatch, library, expected):
+    monkeypatch.setattr(SDK, "SDK", library)
+    for module in (0, 1):
+        assert SDK.read_module_info(module) == {
+            "module": module,
+            "serial number": 1240,
+            "rev": 15,
+            "adc_bits": 14,
+            "adc_msps": 500,
+            "num_channels": expected,
+        }

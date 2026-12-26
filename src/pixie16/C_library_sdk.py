@@ -897,6 +897,73 @@ def read_histogram_from_module(module: int, channel: int, N: int = 32768) -> np.
     return np.ctypeslib.as_array(result)
 
 
+# struct module_config of XIA's library: the first version is used in
+# 3.6.0 to 4.0.0, the second one since 4.1.0
+_MODULE_CONFIG_START = [
+    ("adc_bit_resolution", ctypes.c_ushort),
+    ("adc_sampling_frequency", ctypes.c_ushort),
+]
+_MODULE_CONFIG_NUMBERS = [
+    ("number", ctypes.c_ushort),
+    ("number_of_channels", ctypes.c_ushort),
+    ("revision", ctypes.c_ushort),
+    ("serial_number", ctypes.c_uint),
+    ("slot", ctypes.c_ushort),
+]
+
+
+class _ModuleConfig36(ctypes.Structure):
+    _fields_ = [
+        *_MODULE_CONFIG_START,
+        ("sys_fpga", ctypes.c_char * 256),
+        ("dsp_code", ctypes.c_char * 256),
+        ("dsp_var", ctypes.c_char * 256),
+        *_MODULE_CONFIG_NUMBERS,
+        ("sp_fpga", ctypes.c_char * 256),
+    ]
+
+
+class _ModuleConfig41(ctypes.Structure):
+    _fields_ = [
+        *_MODULE_CONFIG_START,
+        ("fw_revision", ctypes.c_char * 256),
+        ("fw_tag", ctypes.c_char * 256),
+        ("fw_type", ctypes.c_char * 256),
+        ("fw_device", (ctypes.c_char * 16) * 6),
+        ("fw_device_file", (ctypes.c_char * 256) * 6),
+        *_MODULE_CONFIG_NUMBERS,
+    ]
+
+
+def _read_number_of_channels(module: int, serial_number: int, revision: int) -> int:
+    """Number of channels from `PixieGetModuleInfo` (version 3.6.0 and later).
+
+    The library does not tell its version, so we use the layout of the
+    struct in which the module number, serial number and revision are
+    right. Returns 0 if the library cannot tell the number of channels.
+    """
+    get_module_info = getattr(SDK, "PixieGetModuleInfo", None)
+    if get_module_info is None or is_mocked():
+        return 0
+
+    # more than large enough for all known versions
+    buffer = (ctypes.c_uint64 * 1024)()
+    ret = get_module_info(ctypes.c_ushort(module), ctypes.byref(buffer))
+    if not check_return_code(ret, "read_module_info"):
+        return 0
+
+    for layout in (_ModuleConfig41, _ModuleConfig36):
+        cfg = layout.from_buffer(buffer)
+        if (cfg.number, cfg.serial_number, cfg.revision) == (
+            module,
+            serial_number,
+            revision,
+        ):
+            return cfg.number_of_channels
+    log.warning("read_module_info: unknown format of PixieGetModuleInfo")
+    return 0
+
+
 def read_module_info(module: int) -> dict:
     """Read the module information.
 
@@ -908,7 +975,8 @@ def read_module_info(module: int) -> dict:
     Results
     -------
     dict
-       dictionary with serial number, revision and other information
+       dictionary with serial number, revision and other information.
+       `num_channels` is 0 if XIA's library does not provide it (before 3.3)
     """
     Cmodule = ctypes.c_ushort(module)
 
@@ -926,7 +994,11 @@ def read_module_info(module: int) -> dict:
         ctypes.byref(adc_msps),
         ctypes.byref(num_channels),
     )
-    check_return_code(ret, "read_module_info")
+    success = check_return_code(ret, "read_module_info")
+
+    # only versions 3.3 to 3.5.1 set the number of channels in the call above
+    if success and num_channels.value == 0:
+        num_channels.value = _read_number_of_channels(module, sn.value, rev.value)
 
     return {
         "module": module,
