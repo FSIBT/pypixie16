@@ -42,6 +42,7 @@ import zmq
 import numpy as np
 import psutil
 import pyarrow as pa
+from setproctitle import setproctitle
 
 from .error import Error
 from .status import Status
@@ -825,6 +826,9 @@ class Task(multiprocessing.Process):
         """
         Represents the task.
         """
+
+        # for tools that list processes, e.g. ps
+        setproctitle(f"pixie16-{self.name}")
 
         self.init()
 

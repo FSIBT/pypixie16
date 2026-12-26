@@ -5,11 +5,13 @@ in the task processes (which are started with "spawn" or "forkserver" on
 some platforms).
 """
 
+import sys
 import time
 
 import numpy as np
 import psutil
 import pytest
+from setproctitle import getproctitle
 
 from pixie16.pipeline import Pipeline, Status, Task
 from pixie16.pipeline.task import has_data
@@ -279,6 +281,20 @@ def test_idle_task_does_not_spin(pipeline):
 
     # a busy loop would use about one second of CPU time
     assert used < 0.5
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="titles differ by platform")
+def test_processes_have_the_name_of_their_task(pipeline):
+    title = getproctitle()
+    pipeline.connect(["E2EIdleSource", "E2ESink"])
+    pipeline.start()
+    assert wait_until(
+        pipeline, lambda: report(pipeline, "E2ESink", "status") == Status.RUNNING
+    )
+    for name in ("E2EIdleSource", "E2ESink"):
+        process = psutil.Process(pipeline.tasks_all[name].pid)
+        assert process.cmdline()[0].strip() == f"pixie16-{name}"
+    assert getproctitle() == title  # only the tasks change
 
 
 def test_stop_calls_do_stop_once_per_task_in_order(pipeline):
