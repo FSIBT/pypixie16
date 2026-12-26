@@ -6,6 +6,8 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 
 ## [Unreleased]
 
+## [5.1.0] - 2026-12-26
+
 ### Added
 - Tests with the simulated modules of XIA's PixieSDK 4.1.0 and later, see
   `tests/test_pixie16/test_simulated_sdk.py`. pypixie16 works with version
