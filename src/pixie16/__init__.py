@@ -105,7 +105,8 @@ def _make_mock(module_name: str, name: str) -> mock.Mock:
 
 
 if not SDK.load_library():
-    print("INFO Mocking pixie16.control since SDK library not found in ini file")
+    if SDK.in_main_process():
+        print("INFO Mocking pixie16.control since SDK library not found in ini file")
     for _name in sorted(_sdk_calling_functions(control)):
         setattr(control, _name, _make_mock(control.__name__, _name))
     # functions that can run without the pixie16 do so

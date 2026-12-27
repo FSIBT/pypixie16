@@ -19,6 +19,12 @@ def ini(monkeypatch):
 
 def test_get_sdk_not_configured(ini, capsys):
     assert config.get_sdk() is None
+    assert "No sdk found" in capsys.readouterr().out
+
+
+def test_get_sdk_not_configured_quiet(ini, capsys):
+    assert config.get_sdk(verbose=False) is None
+    assert capsys.readouterr().out == ""
 
 
 def test_get_sdk_prepends_path_with_pathsep(ini, monkeypatch, tmp_path):

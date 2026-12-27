@@ -21,7 +21,7 @@ MOCK_CALLS = textwrap.dedent(
 
     from pixie16 import C_library_sdk as SDK
 
-    SDK.config.get_sdk = lambda: None  # make sure the real library is not used
+    SDK.config.get_sdk = lambda **kwargs: None  # make sure the real library is not used
     assert not SDK.load_library()
 
     tmp = Path(tempfile.mkdtemp())
@@ -326,9 +326,10 @@ def test_bits_to_int():
     assert SDK._bits_to_int([True, False, True]) == 5
 
 
-def _load(monkeypatch, sdk_path):
+def _load(monkeypatch, sdk_path, main_process=True):
     """Run load_library() with `sdk_path` in the config file, expecting the mock."""
-    monkeypatch.setattr(SDK.config, "get_sdk", lambda: sdk_path)
+    monkeypatch.setattr(SDK.config, "get_sdk", lambda **kwargs: sdk_path)
+    monkeypatch.setattr(SDK, "in_main_process", lambda: main_process)
     monkeypatch.setattr(SDK, "_stderr", SDK.Console(stderr=True, width=500))
     old = SDK.SDK
     try:
@@ -363,9 +364,29 @@ def test_load_library_reports_why_a_configured_library_fails(
     assert str(SDK.config.inifile) in err
 
 
+@pytest.mark.parametrize("exists", [True, False])
+def test_load_library_reports_only_in_the_main_process(
+    monkeypatch, capsys, tmp_path, exists
+):
+    """The tasks of a pipeline import pixie16 again, they do not repeat the error."""
+    sdk_path = tmp_path / "libPixie16Api.so"
+    if exists:
+        sdk_path.write_text("not a library")
+    _load(monkeypatch, str(sdk_path), main_process=False)
+    assert capsys.readouterr().err == ""
+
+
 def test_load_library_is_quiet_without_a_configured_library(monkeypatch, capsys):
     _load(monkeypatch, None)
     assert capsys.readouterr().err == ""
+
+
+def test_in_main_process():
+    import multiprocessing
+
+    assert SDK.in_main_process()
+    with multiprocessing.get_context("spawn").Pool(1) as pool:
+        assert pool.apply(SDK.in_main_process) is False
 
 
 @pytest.mark.parametrize("quote", ["", '"', "'"])

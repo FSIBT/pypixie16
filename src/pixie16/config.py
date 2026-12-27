@@ -219,13 +219,14 @@ def list_firmware() -> None:
 _dll_directories = {}
 
 
-def get_sdk() -> str | None:
+def get_sdk(verbose: bool = True) -> str | None:
     """Return the path to XIA's SDK library from the config file.
 
     Also makes sure that libraries the SDK depends on can be found in
-    the same directory. Returns None if no SDK is configured.
+    the same directory. Returns None if no SDK is configured, and if
+    `verbose`, explains how to set it.
     """
-    sdk = config_get_parameters("Libraries", "sdk")
+    sdk = config_get_parameters("Libraries", "sdk", verbose=verbose)
     if sdk is None:
         return None
 

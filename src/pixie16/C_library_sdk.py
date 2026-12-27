@@ -134,6 +134,7 @@ __all__ = [
 from collections.abc import Callable, Iterable
 import ctypes
 import logging
+import multiprocessing
 import os
 from pathlib import Path
 import threading
@@ -188,6 +189,16 @@ def is_mocked() -> bool:
 SDK_REPOSITORY = "https://github.com/xiallc/pixie_sdk"
 
 
+def in_main_process() -> bool:
+    """Return False in a process started by multiprocessing, e.g. a task of a pipeline.
+
+    With the "spawn" start method (Windows, macOS) these import pixie16 again, so
+    messages printed during the import would be repeated for every task. The name of
+    the process is already set then, but not yet its parent process.
+    """
+    return multiprocessing.current_process().name == "MainProcess"
+
+
 def _missing_library_message(sdk_path: Path) -> str:
     """Explain that the library set in the config file is not there."""
     if sdk_path.is_dir():
@@ -207,19 +218,22 @@ def _missing_library_message(sdk_path: Path) -> str:
 def load_library() -> bool:
     """Loads the C-library or a mock in case the library is not available.
 
-    A library that is set in the config file but cannot be used is reported.
+    A library that is set in the config file but cannot be used is reported, only once
+    in the main process and not again in the tasks of a pipeline.
 
     Returns True on success, else False.
     """
     global SDK
-    sdk_path = config.get_sdk()
+    verbose = in_main_process()
+    sdk_path = config.get_sdk(verbose=verbose)
     if sdk_path is None:
         SDK = _MockLibrary()
         return False
     path = Path(sdk_path)
     # a name without a directory may still be found by the system
     if path.is_dir() or (path.is_absolute() and not path.exists()):
-        _stderr.print(_missing_library_message(path))
+        if verbose:
+            _stderr.print(_missing_library_message(path))
         SDK = _MockLibrary()
         return False
 
@@ -238,12 +252,13 @@ def load_library() -> bool:
         return True
 
     except Exception as err:
-        # e.g. a missing dependent DLL (WinError 126) or a 32/64-bit mismatch
-        _stderr.print(
-            f"[red]ERROR[/] cannot load the XIA library {escape(str(sdk_path))} "
-            f"(set in {escape(str(config.inifile))}): {escape(str(err))}\n"
-            "      Using mock mode."
-        )
+        if verbose:
+            # e.g. a missing dependent DLL (WinError 126) or a 32/64-bit mismatch
+            _stderr.print(
+                f"[red]ERROR[/] cannot load the XIA library {escape(str(sdk_path))} "
+                f"(set in {escape(str(config.inifile))}): {escape(str(err))}\n"
+                "      Using mock mode."
+            )
         SDK = _MockLibrary()
         return False
 
