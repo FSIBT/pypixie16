@@ -135,3 +135,6 @@ __pycache__/
 rust/target/
 src/pixie16/*.so
 src/pixie16/*.pyd
+
+# design documents and plans of AI coding assistants stay local
+docs/superpowers/
