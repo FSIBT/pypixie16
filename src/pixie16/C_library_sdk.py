@@ -184,17 +184,46 @@ def is_mocked() -> bool:
     return isinstance(SDK, _MockLibrary)
 
 
+#: Where to get XIA's library
+SDK_REPOSITORY = "https://github.com/xiallc/pixie_sdk"
+
+
+def _missing_library_message(sdk_path: Path) -> str:
+    """Explain that the library set in the config file is not there."""
+    if sdk_path.is_dir():
+        problem = "which is a directory"
+    else:
+        problem = "which does not exist"
+    return (
+        f"[red]ERROR[/] The config file {escape(str(config.inifile))} sets the "
+        f"library of XIA's PixieSDK to {escape(str(sdk_path))}, {problem}.\n"
+        "      Please set [bold]sdk[/] in the section \\[Libraries] to the file of the "
+        "library, e.g. Pixie16Api.dll or libPixie16Api.so.\n"
+        f"      The PixieSDK can be found at {SDK_REPOSITORY}\n"
+        "      Using mock mode."
+    )
+
+
 def load_library() -> bool:
     """Loads the C-library or a mock in case the library is not available.
+
+    A library that is set in the config file but cannot be used is reported.
 
     Returns True on success, else False.
     """
     global SDK
-    sdk_path = None
+    sdk_path = config.get_sdk()
+    if sdk_path is None:
+        SDK = _MockLibrary()
+        return False
+    path = Path(sdk_path)
+    # a name without a directory may still be found by the system
+    if path.is_dir() or (path.is_absolute() and not path.exists()):
+        _stderr.print(_missing_library_message(path))
+        SDK = _MockLibrary()
+        return False
+
     try:
-        sdk_path = config.get_sdk()
-        if sdk_path is None:
-            raise OSError("no SDK library configured")
         SDK = ctypes.cdll.LoadLibrary(sdk_path)
 
         for func in [
@@ -209,13 +238,12 @@ def load_library() -> bool:
         return True
 
     except Exception as err:
-        if sdk_path is not None:
-            # a library is configured but cannot be used, e.g. a missing
-            # dependent DLL (WinError 126) or a 32/64-bit mismatch
-            _stderr.print(
-                f"[red]ERROR[/] cannot load the XIA library {escape(str(sdk_path))}: "
-                f"{escape(str(err))} - using mock mode"
-            )
+        # e.g. a missing dependent DLL (WinError 126) or a 32/64-bit mismatch
+        _stderr.print(
+            f"[red]ERROR[/] cannot load the XIA library {escape(str(sdk_path))} "
+            f"(set in {escape(str(config.inifile))}): {escape(str(err))}\n"
+            "      Using mock mode."
+        )
         SDK = _MockLibrary()
         return False
 

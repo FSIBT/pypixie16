@@ -326,25 +326,45 @@ def test_bits_to_int():
     assert SDK._bits_to_int([True, False, True]) == 5
 
 
-def test_load_library_reports_why_a_configured_library_fails(monkeypatch, capsys):
-    monkeypatch.setattr(SDK.config, "get_sdk", lambda: "/no/such/libPixie16Api.so")
+def _load(monkeypatch, sdk_path):
+    """Run load_library() with `sdk_path` in the config file, expecting the mock."""
+    monkeypatch.setattr(SDK.config, "get_sdk", lambda: sdk_path)
+    monkeypatch.setattr(SDK, "_stderr", SDK.Console(stderr=True, width=500))
     old = SDK.SDK
     try:
         assert SDK.load_library() is False
         assert SDK.is_mocked()
     finally:
         SDK.SDK = old
+
+
+@pytest.mark.parametrize("kind", ["directory", "missing"])
+def test_load_library_explains_a_library_that_is_not_there(
+    monkeypatch, capsys, tmp_path, kind
+):
+    sdk_path = tmp_path if kind == "directory" else tmp_path / "libPixie16Api.so"
+    _load(monkeypatch, str(sdk_path))
+    err = capsys.readouterr().err
+    assert str(SDK.config.inifile) in err
+    assert str(sdk_path) in err
+    assert "is a directory" in err if kind == "directory" else "does not exist" in err
+    assert "[Libraries]" in err and SDK.SDK_REPOSITORY in err
+    assert "mock mode" in err
+
+
+def test_load_library_reports_why_a_configured_library_fails(
+    monkeypatch, capsys, tmp_path
+):
+    sdk_path = tmp_path / "libPixie16Api.so"
+    sdk_path.write_text("not a library")
+    _load(monkeypatch, str(sdk_path))
     err = capsys.readouterr().err
     assert "cannot load the XIA library" in err and "mock mode" in err
+    assert str(SDK.config.inifile) in err
 
 
 def test_load_library_is_quiet_without_a_configured_library(monkeypatch, capsys):
-    monkeypatch.setattr(SDK.config, "get_sdk", lambda: None)
-    old = SDK.SDK
-    try:
-        assert SDK.load_library() is False
-    finally:
-        SDK.SDK = old
+    _load(monkeypatch, None)
     assert capsys.readouterr().err == ""
 
 
