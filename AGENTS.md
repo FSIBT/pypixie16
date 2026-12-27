@@ -1,4 +1,4 @@
-# AGENT.md
+# AGENTS.md
 
 This file provides guidance to AI coding agents when working with code in this repository.
 
@@ -144,33 +144,32 @@ This prevents accidentally committing:
 - Temporary debugging files
 
 ### Commit Message Format
-Use **component prefixes** for clarity and organization:
-
-**Format:** `component: brief description of change`
+Use **conventional commits** (since 5.0.0): `type: what is better now`, in lower case.
 
 **Examples:**
 ```
-read: optimize trace extraction using numpy view()
-tests: add benchmark for list mode reader
-pipeline: fix race condition in ZMQ message handling
-pixie-scope: add persistence plot feature
-docs: update installation instructions for macOS
-CI: add Python 3.14 to test matrix
+fix: the tasks of a pipeline do not repeat the error about the library
+feat: the processes of a pipeline have the name of their task
+build: skip the 32-bit Windows wheel
+ci: let the release wait for the tests on main instead of running them again
+docs: update changelog for 5.1.0
 ```
 
-**Common components:**
-- `read:` - Data reading modules (list_mode, settings, mca)
-- `control:` - Hardware control interface
-- `pipeline:` - Data processing pipeline and tasks
-- `pixie-scope:` - Oscilloscope GUI
-- `pixie-daq:` - DAQ control GUI
-- `binary-browser:` - Binary browser GUI
-- `tests:` - Test infrastructure
-- `docs:` - Documentation
-- `CI:` - Continuous integration
-- `config:` - Configuration management
-- `plot:` - Plotting utilities
-- `analyze:` - Analysis functions
+**Types:** `feat`, `fix`, `docs`, `build` (packaging, wheels, dependencies), `ci`,
+`test`, `chore`.
+
+Add a body that explains why, unless the line says it all: what went wrong for the
+user, and what changes for them. Older commits use component prefixes (`read:`,
+`scope:`, `pipeline:`); do not use them for new commits.
+
+### Files that stay local
+`docs/superpowers/` holds design documents and plans of AI assistants. It is in
+`.gitignore` and is never committed.
+
+### Line endings
+Keep the line endings of a file. A few files have CRLF (e.g. `docs/make.bat`,
+`src/pixie16/data/default.json`); rewriting a file with a tool that changes them makes
+every line show up in the diff.
 
 ### Running Tests
 ```bash
@@ -375,11 +374,22 @@ logdir = /path/to/logs
 
 ## Changelog Maintenance
 
-**Update `CHANGELOG.md`** when making notable changes:
-- Follow [Keep a Changelog](https://keepachangelog.com/) format
-- Use Semantic Versioning for releases
-- Add changes to `[Unreleased]` section
-- Categories: Added, Changed, Fixed, Removed
+**`CHANGELOG.md`** follows [Keep a Changelog](https://keepachangelog.com/) and Semantic
+Versioning. It is updated in its own `docs:` commit (e.g. `docs: update changelog for
+5.1.0`), usually before a release, not in the commits of the changes. Categories:
+Added, Changed, Fixed, Removed.
+
+## Releases
+
+1. Push the commits to `main`. The push runs the tests.
+2. Update `CHANGELOG.md` in its own commit and push it.
+3. Tag that commit with an annotated tag `vX.Y.Z` and push the tag. The release workflow
+   (`.github/workflows/release.yml`) does not run the tests again: its first job waits
+   for the Tests run of the tagged commit on `main`. If that run was cancelled or
+   failed, run it again, then run the release again.
+- GitHub's macOS arm64 runners are scarce, and macOS jobs are often cancelled ("not
+  acquired by Runner"). Run them again later with `gh run rerun <id> --failed`; do not
+  change the workflows to work around this. The macOS Intel wheel stays.
 
 ## Common Optimization Targets
 
