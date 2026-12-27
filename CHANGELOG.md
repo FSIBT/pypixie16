@@ -6,6 +6,16 @@ and this project tries to adhere to [Semantic Versioning](https://semver.org/spe
 
 ## [Unreleased]
 
+## [5.1.1] - 2026-12-27
+
+### Fixed
+- A config file that sets the sdk to a directory or to a file that does not exist
+  gives a clear error: it names the config file and the path, says to set `sdk` in
+  `[Libraries]` to the file of the library, and links to XIA's PixieSDK. pixie16
+  still uses mock mode then
+- The tasks of a pipeline no longer repeat the error about a missing library for each
+  task on Windows and macOS; only the main process prints it
+
 ## [5.1.0] - 2026-12-26
 
 ### Added
